@@ -1,0 +1,589 @@
+---
+title: "Modeling Anti-Müllerian Hormone (AMH) in Polycystic Ovary Syndrome (PCOS)"
+author: "Javier Paredes Ramos"
+date: "2026-11-20"
+
+output:
+  html_document: 
+    code_folding: show
+  pdf_document:
+    keep_tex: false
+knit: (function(inputFile, encoding) { rmarkdown::render(inputFile, encoding = encoding, output_format = "all") })
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE,fig.align = "center",results = 'asis',warning = FALSE,message = FALSE)
+```
+
+```{=html}
+<style>
+.center {
+  text-align: center;
+}
+</style>
+```
+
+
+
+
+```{=html}
+<style>
+.center {
+  text-align: center;
+}
+</style>
+```
+\
+
+## Ejercicio 1. Preparación y depuración de los datos
+En esta actividad trabajaremos con una base de datos de mujeres estudiadas por posible síndrome de ovario poliquístico (SOP). Antes de ajustar los modelos de regresión de los ejercicios siguientes, es necesario revisar la estructura de los datos, corregir algunos errores de registro y construir las variables que utilizaremos.
+\
+
+#### (a) Importación y revisión inicial
+Importad el archivo PCOS_data_without_infertility.xlsx, seleccionando la hoja Full_new, y guardad los datos en un objeto denominado datos. Eliminad la columna 45, que no contiene información relevante, y suprimid los espacios innecesarios al principio y al final de los nombres de las variables. Indicad el número de observaciones y variables de la base de datos resultante. Comprobad también que la variable Sl. No, que identifica a las pacientes, no presenta valores duplicados.
+
+```{r}
+library(readxl)
+library(dplyr)
+library(knitr)
+datos <- read_excel("../data/PCOS_data_without_infertility.xlsx", sheet = "Full_new")
+names(datos) <- trimws(names(datos))
+datos$...45<-NULL
+cat("Las dimensiones son las siguientes: ",dim(datos)[1], " observaciones de ",dim(datos)[2]," variables. Además, existen ", sum(duplicated(datos$`Sl. No`))," duplicados en la variable Sl. No.")
+```
+\
+
+#### (b) Corrección de errores de registro
+En la revisión de la base de datos se han detectado las siguientes anomalías:
+\
+
+- La paciente 124 presenta el valor "1.99." en una de las variables de beta-HCG. Corregidlo por 1.99 y convertid la variable a formato numérico.
+- La paciente 306 presenta el valor a en la variable AMH(ng/mL). Sustituidlo por NA y convertid la variable a formato numérico.
+- En la variable Cycle(R/I), los códigos válidos son 2 (ciclo regular) y 4 (ciclo irregular). La paciente 513 presenta el código 5. Identificad esta anomalía y sustituid el valor por NA, justificando brevemente vuestra decisión.
+\
+
+Comprobad que las correcciones se han realizado correctamente e indicad los valores perdidos que presentan las variables modificadas.
+\
+
+```{r}
+datos$`II    beta-HCG(mIU/mL)`[124]<-1.99
+datos$`II    beta-HCG(mIU/mL)`<- as.numeric(datos$`II    beta-HCG(mIU/mL)`)
+datos$`AMH(ng/mL)`[306]<-NA
+datos$`AMH(ng/mL)`<- as.numeric(datos$`AMH(ng/mL)`)
+datos$`Cycle(R/I)`[513]<-NA
+data.frame("Valores corregidos" = c(datos$`II    beta-HCG(mIU/mL)`[124],
+                                    datos$`AMH(ng/mL)`[306],
+                                    datos$`Cycle(R/I)`[513]),
+           "Valores perdidos" = 
+            colSums(is.na(datos[, c("II    beta-HCG(mIU/mL)", 
+                                    "AMH(ng/mL)", 
+                                    "Cycle(R/I)")])),
+           row.names = c("II-beta-HGC","AMH","Cycle")
+) %>%
+    kable()
+    
+```
+\
+\
+
+Tal y como vemos los cambios se han efectuado correctamente y no existen valores perdidos además de los modificados. En el caso del ciclo, hemos encontrado una anomalía que hemos transformado a NA, ya que es imposible saber si ese valor equivalía a un 2 (ciclo regular) o 4 (ciclo irregular).
+\
+\
+
+#### (c) Cálculo del índice de masa corporal
+
+El índice de masa corporal (IMC) se define como
+
+$$IMC = \frac{\text{peso (kg)}}{\text{altura (m)}^2}.$$
+
+Calculad el IMC de cada paciente utilizando las variables de peso y altura de la base de datos y guardad el resultado en una nueva variable denominada IMC_calculado. Comparad los valores obtenidos con los de la variable BMI original. Resumid las diferencias y comentad brevemente si consideráis que ambas variables son suficientemente concordantes. En los ejercicios siguientes utilizaremos IMC_calculado como variable explicativa.
+
+```{r}
+datos$IMC_calculado<-datos$`Weight (Kg)`/(datos$`Height(Cm)`/100)^2
+kable(
+  t(as.matrix(c(summary(datos$IMC_calculado-datos$BMI), SD = sd(datos$IMC_calculado-datos$BMI)))),
+  digits = 4
+)
+
+```
+\
+Observando el resumen de la diferencia entre ambas variables vemos que los dos primeros decimales permanecen iguales en la mayoría de los datos. La desviación típica no llega a 0.1, lo cual es una desviación muy pequeña que puede deberse a errores de redondeo a la hora de transformar los datos en excel y entre formatos. Por otro lado, también existen algunos valores extremadamente altos, por lo que resulta razonable utilizar la nueva variable de ahora en adelante.
+\
+\
+
+## Ejercicio 2. Regresión lineal múltiple con interacciones
+La hormona antimülleriana (AMH), producida por los folículos ováricos, se utiliza como indicador de la reserva ovárica. Sus concentraciones suelen disminuir con la edad y pueden ser elevadas en mujeres con síndrome de ovario poliquístico (SOP).
+Queremos estudiar qué variables clínicas se relacionan con la AMH y si su relación con el número de folículos es la misma en las mujeres con y sin SOP.
+\
+
+Partimos de la base de datos datos, preparada y depurada en el ejercicio 1. Utilizaremos las siguientes variables:
+
+| Variable       | Origen en la base de datos           | Unidades / categorías              |
+|:---------------|:-------------------------------------|:-----------------------------------|
+| AMH (respuesta)| AMH(ng/mL)                           | ng/mL                              |
+| Edad           | Age (yrs)                            | años                               |
+| IMC            | IMC_calculado                        | kg/m²                              |
+| Ciclo          | Cycle(R/I)                           | Regular (2) / Irregular (4)        |
+| Folículos      | Follicle No. (L) + Follicle No. (R)  | Número total de folículos          |
+| SOP            | PCOS (Y/N)                           | No (0) / Sí (1)                    |
+
+Construid un objeto d que contenga estas variables y el identificador de cada paciente (ID). Codificad Ciclo y SOP como factores, tomando como categorías de referencia «Regular» y «No», respectivamente. Eliminad de d las observaciones con valores perdidos en alguna de las variables seleccionadas e indicad el número de observaciones disponibles para el análisis. Comprobad también que los valores de AMH utilizados son estrictamente positivos. 
+```{r,results='hide'}
+d<-data.frame("ID" = datos$`Sl. No`,
+              "AMH" = datos$`AMH(ng/mL)`,
+              "Edad" = datos$`Age (yrs)`,
+              "IMC" = datos$IMC_calculado,
+              "Ciclo" = datos$`Cycle(R/I)`,
+              "Foliculos" = datos$`Follicle No. (R)`+ datos$`Follicle No. (L)`,
+              "SOP" = datos$`PCOS (Y/N)`
+              
+    )
+d$Ciclo<-factor(d$Ciclo,labels = c("Regular","Irregular"),levels = c(2,4))
+d$SOP<-factor(d$SOP,labels = c("No","Si"),levels = c(0,1))
+na <- sum(!complete.cases(d))
+d <- na.omit(d)
+sum(d$AMH >0) == nrow(d)
+```
+
+
+```{r}
+cat("Existen ",na, " observaciones con valores perdidos, las cuales han sido eliminadas. Quedan disponibles ",nrow(d)," observaciones. ")
+```
+Además se ha comprobado que todas las observaciones de AMH sean estrictamente positivas.
+\
+\
+Utilizad un nivel de significación $\alpha = 0{,}05$ en los contrastes estadísticos.
+\
+\
+
+#### (a) Análisis exploratorio
+Describid brevemente la distribución de la AMH mediante resúmenes numéricos y gráficos adecuados. Calculad las correlaciones de Pearson de la AMH y de log(AMH) con Edad, IMC y Foliculos. Comparad la distribución de la AMH según SOP y Ciclo. Representad log(AMH) frente a Foliculos, distinguiendo los grupos de SOP. Comentad los principales resultados y la posible presencia de una interacción entre SOP y Foliculos.
+
+```{r}
+library(ggplot2)
+summary(d$AMH) %>%
+    as.matrix() %>% 
+    t() %>%
+    kable()
+ggplot(d) +
+    geom_histogram(aes(x = d$AMH,y = after_stat(density)),bins = 40,colour = "black",fill = "lightgreen")+
+    labs(
+        title = "Distribución de la variable respuesta (AMH)",
+        x ="AMH (ng/mL)",
+        y = "Densidad") +
+    theme_minimal() +
+    theme( plot.title = element_text(hjust = 0.5))
+```
+\
+Tal y como observamos en el gráfico se trata de una distribución asimétrica hacia la derecha (asimetría positiva), que se podría aproximar a una exponencial. La media se encuentra muy desplazada hacia la derecha respecto de la mediana y los primeros cuartiles se encuentran mucho más cerca que los demás. Además el valor máximo es muy elevado a comparación con la media.
+\
+\
+
+```{r}
+cor(cbind("AMH" = d$AMH,"log(AMH)" = log(d$AMH)),
+    cbind("Edad" = d$Edad,"IMC" = d$IMC,"Foliculos" = d$Foliculos)) %>%
+    kable()
+```
+\
+Observando la matriz de correlaciones se puede detectar una correlación moderada-baja entre las variables Edad y Folículos y la variable respuesta (AMH), que se acentúa al aplicar el logaritmo. La correlación con IMC es muy baja pero en cualquier caso aumentan al aplicar la transformación. Por otro lado, en el caso de la edad esta posee una correlación inversa.
+\
+\
+```{r}
+library(tidyr)
+library(tibble)
+d %>%
+  group_by(SOP) %>%
+  reframe(enframe(summary(AMH))) %>%
+  pivot_wider(names_from = SOP, values_from = value) %>%
+  kable(digits = 2)
+
+d %>%
+  group_by(Ciclo) %>%
+  reframe(enframe(summary(AMH))) %>%
+  pivot_wider(names_from = Ciclo, values_from = value) %>%
+  kable(digits = 2)
+```
+
+```{r,fig.width = 9, fig.height = 4.5}
+library(patchwork)
+p1<-ggplot(d, aes(x = factor(SOP), y = AMH, fill = factor(SOP))) +
+        scale_fill_manual(values = c("lightblue","grey"), name = "Presencia de ovario poliquístico") +
+        labs(
+            title = "AMH en presencia o ausencia de ovario poliquístico",
+            x = "Presencia de ovario poliquístico",
+            y = "AMH"
+        ) +
+        geom_boxplot() +
+        theme_minimal() +
+        theme(legend.position = 'none')
+    
+p2<-ggplot(d, aes(x = factor(Ciclo), y = AMH, fill = factor(Ciclo))) +
+        geom_boxplot() +
+        scale_fill_manual(values = c("lightblue","orange"), 
+                          name = "Tipo de ciclo de la paciente") +
+        labs(
+            title = "AMH según el tipo de ciclo",
+            x = "Tipo de ciclo de la paciente",
+            y = "AMH"
+        ) +
+        theme_minimal() +
+        theme(legend.position = 'none',
+              plot.title = element_text(hjust = 0.5))
+p1 + p2
+```
+\
+Tras analizar estos gráficos observamos un claro aumento de AMH en presencia de ovario poliquístico, al igual que en casos de ciclo irregular. De hecho, en ambos casos el segundo grupo ("Con ovario poliquístico" y "ciclo irregular") presenta una mediana muy superior a la del primero, superando incluso el tercer cuartil del otro grupo.En ambos casos el primer grupo presenta una mayor cantidad de valores atípicos, pero aquellos que se dan en el segundo grupo tienen valores mucho más altos que en el primero. En cualquier caso todos los valores atípicos son en el rango superior, confirmando el desplazamiento hacia la derecha. Por último se observa una mayor dispersión en el segundo grupo en ambos casos.
+\
+\
+```{r}
+ggplot(d, aes(x = Foliculos, y = log(AMH), shape = factor(SOP))) +
+  geom_point(aes(fill = factor(SOP)), colour = "black") +
+  geom_smooth(aes(colour = factor(SOP)),
+              method = "lm", se = FALSE, linewidth = 0.5, linetype = 2) +
+  scale_shape_manual(values = c(21, 24),
+                     name = "Grupo",
+                     labels = c("Sin SOP", "Con SOP")) +
+  scale_fill_manual(values = c("lightblue", "orange"),
+                    name = "Grupo",
+                    labels = c("Sin SOP", "Con SOP")) +
+  scale_colour_manual(values = c("steelblue", "darkorange"),
+                      name = "Grupo",
+                      labels = c("Sin SOP", "Con SOP")) +
+  labs(
+    title = "log(AMH) vs folículos en función de la presencia o ausencia de SOP",
+    x = "Folículos (Número total)",
+    y = "log(AMH)"
+  ) +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5))
+```
+\
+En el gráfico anterior podemos observar un claro aumento en el número de folículos en las pacientes con ovario poliquístico. Esto implica una posible colinealidad entre la variable Foliculos y SOP,que posteriormente nos podrá dar problemas a la hora de establecer un modelo. En cuanto a la relación general entre el log(AMH) y el número de folículos no se ve una relación directa aparente, ya que los datos de log(AMH) siguen una distribución similar en todo el rango de Foliculos. Este concuerda con la baja correlación encontrada mediante los análisis previos. Sin embargo, teniendo en cuenta la división por grupos vemos una tendencia diferente entre ellos. El grupo que presenta ovario poliquístico mantiene la poca o nula relación que se observaba teniendo en cuenta todos los puntos, pero en el caso de las pacientes que no lo presentan, esto no se cumple. Para estas últimas, se ve una clara tendencia ascendente de log(AMH) cuando se eleva el número de folículos. Además conforme aumenta el número de folículos se estrecha el rango de datos obtenidos, sugiriendo una posible falta de homocedasticidad entre los datos.
+\
+\
+
+### (b) Modelo inicial y transformación de la respuesta
+
+Ajustad el modelo
+
+$$AMH \sim Edad + IMC + Foliculos + SOP + Ciclo,$$
+
+con la AMH sin transformar. Representad los residuos frente a los valores ajustados y el gráfico Q-Q normal de los residuos. ¿Consideráis adecuado el modelo? Aplicad el método de Box-Cox y justificad la transformación de la respuesta que utilizaréis en los apartados siguientes.
+
+```{r}
+lmod<-lm(AMH ~ Edad + IMC + Foliculos + SOP + Ciclo,data = d)
+plot(lmod$fitted.values,lmod$residuals,
+     xlab = "Valores ajustados",
+     ylab = "Residuos")
+qqnorm(lmod$residuals,ylab = "Residuos")
+qqline(lmod$residuals)
+```
+\
+Tal y como vemos este modelo no cumple los criterios de homocedasticidad y normalidad. A medida que aumenta el valor ajustado la varianza aumenta, y en cuanto a la normalidad se trata de una distribución con una clara asimetría positiva, descartando así la normalidad. Teniendo esto en cuenta podemos afirmar que no es un modelo adecuado.
+
+```{r}
+library(MASS)
+boxcox(lmod,data = d)
+
+```
+\
+Observando el gráfico vemos que ningún valor estándar entra en el intervalo de confianza. En ese caso, elegimos el más cercano, que sería el 0, lo cual corresponde a una transformación logarítmica. Esto lo podemos justificar de esta manera dado que biológicamente es más fácil de interpretar un logaritmo natural que una transformación con un lambda de 0.1 o 0.2.
+\
+\
+
+### (c) Modelo con interacciones
+Ajustad un modelo con log(AMH) como respuesta, los efectos principales de Edad, IMC, Foliculos, Ciclo y SOP, y las interacciones de SOP con Edad, IMC y Foliculos. Realizad el contraste de significación global del modelo, interpretad el coeficiente de determinación $R^2$ y explicad el significado de cada una de las interacciones.
+
+```{r,results='hold'}
+lmod<-lm(log(AMH) ~ Edad + IMC + Foliculos + Ciclo + SOP +
+             Edad:SOP + IMC:SOP + Foliculos:SOP,data = d)
+summary(lmod)
+```
+\
+Tal y como vemos, el p-valor es del orden de $10^{-12}$, lo que implica una gran significación del modelo. Este p-valor resulta de la comparación del modelo nulo (todos los parámetros son igual a 0) frente a nuestro modelo, descartando esta primera hipótesis. El valor de $R^2$ es de 0.1243, lo cual es un valor muy bajo. Esto significa que aproximadamente el 12% de los cambios en el valor del logaritmo de AMH son explicados por nuestro modelo. En cuanto a las interacciones, la más significativa es la de Foliculos con SOP, que tal y como habíamos observado previamente implica que en  presencia de ovarios poliquísticos la variable Folículos afecta de diferente manera a la variable respuesta. El resto de interacciones no son significativas, de manera que podríamos considerar que afectan de igual manera a la variable respuesta independientemente del valor de SOP. En cualquier caso, estas dos interacciones serían la Edad e IMC con SOP, que explicarían la diferencia en cómo Edad o IMC modifican la variable respuesta en presencia o ausencia de SOP.
+
+### (d) Selección de interacciones
+Contrastad conjuntamente, mediante un contraste F parcial entre modelos anidados, si pueden eliminarse las interacciones SOP × Edad y SOP × IMC. A continuación, contrastad la necesidad de mantener la interacción SOP × Foliculos en el modelo resultante. Indicad el modelo que elegís y justificad vuestra decisión, manteniendo los efectos principales de las variables implicadas en las interacciones.
+
+```{r,results='hold'}
+lmod2<-lm(log(AMH) ~ Edad + IMC + Foliculos + Ciclo + SOP + 
+              Foliculos:SOP,data = d)
+anova(lmod2,lmod)
+```
+\
+Tras realizar este test de significación observamos que no hay diferencias significativas entre ambos modelos, lo que nos impide rechazar la hipótesis. Por ello, nos quedaremos con el modelo que representa esta hipótesis, es decir, con aquel en el que no se tienen en cuenta estas dos interacciones.
+
+```{r,results='hold'}
+lmod3<-lm(log(AMH) ~ Edad + IMC + Foliculos + Ciclo + SOP,data = d)
+anova(lmod3,lmod2)
+```
+\
+A diferencia del test anterior, en este caso es muy significativo, lo que quiere decir que podemos rechazar la hipótesis nula, teniendo en cuenta así la interacción entre SOP y Foliculos. Por ello, a partir de ahora utilizaremos el siguiente modelo:
+$$log(AMH) \sim Edad + IMC + Foliculos + Ciclo + SOP+ Foliculos:SOP$$
+\
+\
+
+### (e) Interpretación del modelo elegido
+Escribid las ecuaciones estimadas para las mujeres sin SOP y con SOP. Interpretad los efectos de Edad, IMC y Ciclo sobre la AMH en la escala original, teniendo en cuenta que el modelo se ha ajustado para log(AMH). Calculad la pendiente correspondiente a Foliculos en cada grupo y contrastad si es significativa en las mujeres con SOP. Resumid qué variables clínicas se relacionan con la AMH según el modelo elegido.
+
+El modelo elegido es el siguiente:
+```{r,results='hold'}
+summary(lmod2)
+```
+Las ecuaciones son las siguientes:
+
+- General:
+\
+$$log(AMH) = 1.43 - 0.025*Edad + 0.0033*IMC + 0.044*Foliculos + 0.264*Ciclo + 0.795 * SOP - 0.049*SOP*Foliculos$$
+
+- Sin SOP (SOP = 0):
+$$log(AMH) = 1.43 - 0.025*Edad + 0.0033*IMC + 0.044*Foliculos + 0.264*Ciclo$$
+- Con SOP (SOP = 1):
+$$log(AMH) = 1.43 - 0.025*Edad + 0.0033*IMC + 0.044*Foliculos + 0.264*Ciclo + 0.795  - 0.049*Foliculos$$
+$$log(AMH) = 2.225 - 0.025*Edad + 0.0033*IMC - 0.006*Foliculos + 0.264*Ciclo$$
+\
+En cuanto a los coeficientes de Edad e IMC, los podemos interpretar como que un aumento en una unidad de estos predictores se traduce en una disminución en un 2.5% y un aumento de un 0.33% respectivamente. Respecto al coeficiente de Ciclo se interpreta sin embargo como que en pacientes con un ciclo irregular el valor de AMH aumenta un 30% aproximadamente a comparación con aquellas pacientes con un ciclo regular.
+\
+
+```{r}
+
+pendiente_SOPNo<-lmod2$coefficients["Foliculos"]
+pendiente_SOPSi<-lmod2$coefficients["Foliculos"] + 
+    lmod2$coefficients["Foliculos:SOPSi"]
+cat("En cuanto a los coeficientes, estos serán ",pendiente_SOPNo, " en ausencia de SOP y ", pendiente_SOPSi, " en su presencia")
+```
+
+
+```{r,results='hold'}
+library(car)
+
+linearHypothesis(lmod2, "Foliculos + Foliculos:SOPSi = 0")
+```
+\
+
+Por otro lado, realizando el contraste de hipótesis podemos observar que el p-valor no es significativo. Esto quiere decir que no podemos rechazar que el coeficiente de Foliculos sea = 0 para SOP = Sí. En conclusión, según el modelo hemos elegido, los predictores de Edad, Ciclo y Foliculos afectan al valor de AMH en ausencia de SOP, y sólo los dos primeros en su presencia. En cuanto al predictor IMC su efecto no es significativo, por lo que los datos son compatibles con que no tenga efecto en la variable respuesta (AMH).
+\
+\
+
+### (f) Predicción
+Para una mujer de 30 años, IMC = 25, ciclo irregular, con SOP y 20 folículos, obtened la predicción de log(AMH), su intervalo de confianza al 95 % para la media condicional de log(AMH) y su intervalo de predicción al 95 %.
+\
+Transformad los resultados a la escala original (ng/mL) e interpretadlos.
+Nota: Como el modelo utiliza log(AMH) como variable respuesta, al aplicar la función exponencial al valor ajustado se obtiene una estimación de la media geométrica condicional de AMH, que coincide con su mediana condicional bajo el supuesto de normalidad de los errores en escala logarítmica. No debe confundirse con la media aritmética condicional.
+
+```{r,results='hold'}
+x0<-data.frame(
+    Edad= 30,
+    IMC = 25,
+    Ciclo = "Irregular",
+    SOP = "Si",
+    Foliculos = 20
+)
+```
+
+Para la respuesta media condicional:
+```{r,results='hold'}
+p_m<-predict(lmod2,newdata = x0,interval = "confidence",level = 0.95)
+p_m
+```
+\
+
+Para la predicción:
+```{r,results='hold'}
+p_p<-predict(lmod2,newdata = x0,interval = "prediction",level = 0.95)
+p_p
+```
+\
+Como vemos, el intervalo de confianza es relativamemnte estrecho a comparación con el intervalo de predicción. Transformado a la escala original estos intervalos serían los siguientes:
+
+```{r,results='hold'}
+exp(p_m)
+exp(p_p)
+```
+Teniendo en cuenta estos intervalos observamos que la media geométrica de AMH de las pacientes con estas características estarán acotadas en un rango entre 4.68 y 6.55, lo cual es bastante preciso. Sin embargo, si buscamos predecir el valor de una sola paciente con estas características el intervalo se va desde 0.87 a 35.09, lo cual no nos da información realmente valiosa sobre el posible valor que vamos a obtener. esto ocurre debido a la gran variabilidad biológica observada, que ya habíamos comprobado con el bajo valor de $R^2$.
+\
+\
+
+## Ejercicio 3. Diagnóstico del modelo elegido
+En este ejercicio estudiaremos la adecuación del modelo seleccionado en el apartado 2(d). Para garantizar que todos los estudiantes realizan el diagnóstico sobre el mismo modelo, utilizad la siguiente especificación:
+
+$$\log(AMH) \sim Edad + IMC + Ciclo + SOP * Foliculos.$$
+
+Utilizad el conjunto de datos d preparado en el ejercicio anterior y un nivel de significación $\alpha = 0{,}05$. Justificad las conclusiones a partir de los resultados obtenidos y evitad incluir salidas o gráficos redundantes.
+
+Nota: En R la expresión $SOP * Foliculos$ significa $SOP + Foliculos + SOP : Foliculos$, donde el último sumando es la interacción.
+\
+\
+
+```{r}
+lmod<-lm(log(AMH)~Edad + IMC + Ciclo + SOP*Foliculos,data = d)
+```
+\
+
+### (a) Normalidad de los residuos
+Representad el gráfico Q-Q normal de los residuos estudentizados del modelo. Valorad si la distribución de los residuos puede considerarse aproximadamente normal, prestando especial atención a las posibles desviaciones en las colas.
+
+```{r}
+qqnorm(rstudent(lmod), ylab = "Residuos",xlab = "Cuantiles teóricos")
+qqline(rstudent(lmod))
+```
+\
+En el gráfico anterior observamos una clara distribución asimétrica hacia la izquierda dado que en los extremos los valores están por debajo de los cuantiles teóricos. Sin embargo, dado el elevado tamaño muestral y que los valores centrales se ajustan muy bien a la recta podremos asumir que las predicciones (especialmente las de la media e inferencias sobre los parámetros) son lo bastante robustas al menos en estos valores centrales.
+
+\
+\
+
+### (b) Homocedasticidad y linealidad
+Representad los residuos frente a los valores ajustados y estudiad la homocedasticidad mediante un contraste adecuado. Comprobad gráficamente si la relación con Edad, IMC y Foliculos puede considerarse aproximadamente lineal en la escala logarítmica, teniendo en cuenta los grupos de SOP cuando corresponda. Comentad las posibles desviaciones de los supuestos del modelo y sus consecuencias para la interpretación de los resultados.
+
+```{r}
+plot(fitted(lmod),residuals(lmod),xlab = "Valores ajustados",ylab = "Residuos")
+```
+\
+En el gráfico anterior observamos una distribución típica de los residuos, permitiendonos asumir homocedasticidad linealidad, dado que no se observan patrones que indiquen lo contrario.
+\
+\
+Para contrastarlo mediante un test calculamos la siguiente regresión:
+```{r,results='hold'}
+summary(lm(abs(residuals(lmod)) ~ fitted(lmod)))
+```
+Dado que el p-valor de esta regresión no es significativo no existe evidencika sufucientre como para asumir heterocedasticidad.
+\
+Observando por grupos:
+```{r}
+par(mfrow = c(2, 2))
+for (v in c("Edad", "IMC")) {
+plot(d[[v]], residuals(lmod), xlab = v, ylab = "Residuals", main = v)
+abline(h = 0, col = "red", lty = 2)
+}
+
+idx0 <- which(d$SOP == "No")
+plot(d$Foliculos[idx0], residuals(lmod)[idx0],
+     xlab = "Foliculos (SOP = No)", ylab = "Residuals", main = "Foliculos (SOP = No)")
+abline(h = 0, col = "red", lty = 2)
+
+idx0 <- which(d$SOP == "Si")
+plot(d$Foliculos[idx0], residuals(lmod)[idx0],
+     xlab = "Foliculos (SOP = Si)", ylab = "Residuals", main = "Foliculos (SOP = Si)")
+abline(h = 0, col = "red", lty = 2)
+
+par(mfrow = c(1, 1))
+```
+\
+En estos gráficos vemos una tendencia general de linealidad. Por un lado, tanto la Edad como el IMC cumplen los supuestos del modelo, tanto homocedasticidad como linealidad, faltaría estudiar en profundidad la normalidad. Sin embargo, se observan valores relativamente altos que podrían indicar alguna asimetría o la presencia de outliers, tal y como hemos observado en el apartado a.
+\
+\
+En cuanto al predictor Foliculos este se ve afectado por la presencia o ausencia de SOP, dado que en su presencia cumple los mismos supuestos que el resto de predictores. Sin embargo, para pacientes sin presencia de SOP, podemos cuestionar la homocedasticidad, ya que en los valores más altos la varianza de ve disminuida. En cualquier caso, esto podría deberse al menor tamaño muestral, por lo que no podemos descartar completamente la homocedasticidad.
+\
+\
+Dado que podemos afirmar que se cumplen los supuiestos de linealidad y homocedasticidad, la estimación de los coeficientes será el mejor estimador lineal insesgado. Sin embargo, dado que la normalidad es dudosa, los contrastes de hipótesis y predicciones perderán eficiencia tal y como hemos comentadop en el apartado a.
+\
+\
+
+### c) Observaciones atípicas, de alto leverage e influyentes
+
+Identificad las observaciones que cumplen alguno de los siguientes criterios orientativos:
+
+- Residuo estudentizado en valor absoluto superior a 3.
+- Leverage $h_{ii} > 2p/n$, donde $p$ es el número de parámetros estimados, incluido el término independiente, y $n$ es el número de observaciones utilizadas.
+- Distancia de Cook $D_i > 4/n$.
+
+Indicad cuántas observaciones cumplen cada criterio, identificad las más destacadas mediante su ID y comentad las diferencias entre una observación atípica, una de alto leverage y una influyente.
+
+No interpretéis estos umbrales como reglas automáticas de exclusión.
+
+```{r}
+t<-rstudent(lmod)[abs(rstudent(lmod))>3]
+p<-length(lmod$coefficients)
+n<-nrow(d)
+hatv<- hatvalues(lmod)
+high_lev <- hatv[which(hatv > 2 * p/n)]
+D<- cooks.distance(lmod)
+D<-D[which(D > 4 /n)]
+
+cat("Existen ", length(t), " residuos estudentizados en valor absoluto mayores a 3, ", length(high_lev), " leverages superiores a $2p/n$ y ", length(D), " observaciones cuya distancia de Cook es mayor a 4/n")
+```
+Los 4 pacientes más destacados en cada uno de estos son los siguientes:
+```{r,results='hold'}
+t
+sort(high_lev, decreasing = TRUE)[1:4]
+sort(D, decreasing = TRUE)[1:4]
+```
+\
+Tal y como vemos existen 4 pacientes que se encuentran repetidas en dos de estos grupos (40,228,510 y 423). Los pacientes que presentan valores atípicos (outliers) poseen valores extrañamente altos o bajos (en este caso todos son negativos, es decir, demasiado bajos). Se identifican por los residuos estudentizados (t) elevados. Por otro lado, los valores de alto leverage son aquellos pacientes con valores extremos para los predictores, que están muy alejados de la media. Por último, los puntos influyentes cumplen siempre al menos una de las condiciones anteriores (o ambas parcialmente), y provocan grandes variaciones en el modelo. En nuestro caso podemos comprobar que los 4 puntos más influyentes son outliers (40,228 y 423) o puntos de alto leverage (510). En caulquier caso, deberíamos observar gráficamente estos puntos para comprobar cuales son realmente outliers o puntos influyentes.
+\
+\
+
+### (d) Multicolinealidad
+Calculad los factores de inflación de la varianza (VIF) del modelo elegido y de un modelo con los mismos efectos principales, pero sin interacción. Comparad los resultados y valorad si existen indicios de multicolinealidad. Tened en cuenta que la interpretación de los VIF en modelos con interacciones requiere precaución. Comentad brevemente por qué los valores pueden cambiar al incorporar el término SOP:Foliculos.
+```{r}
+lmod2<-lm(log(AMH)~Edad + IMC + Ciclo + Foliculos + SOP,data = d)
+```
+
+Los factores del modelo elegido:
+```{r,results='hold'}
+vif(lmod)
+```
+
+Los del modelo sin interacciones:
+```{r,results='hold'}
+vif(lmod2)
+```
+Tal y como vemos los factores de inflación para Foliculos, SOP y su interacción son elevados a comparación con los del modelo  sin interacción. Esto ocurre porque al añadir un factor de interacción, estamos generando artificialmente una colinealidad parcial entre la interacción y los dos predictores que la forman. En cualquier caso, dado que los valores en el modelo sin interacción no son altos, no debemos preocuparnos por problemas de colinealidad, dado que esta inflación ocurre más como un artefacto algebraico que por un problema de colinealidad. Lo que sí debemos tener en cuenta es que el error estándar está inflado a causa de esto pero no cambia la capacidad predictiva del modelo.
+\
+\
+
+### (e) Análisis de sensibilidad y conclusión
+Como análisis de sensibilidad, reajustad el modelo elegido después de excluir las observaciones identificadas como atípicas por el criterio de los residuos estudentizados del apartado (c). Comparad los coeficientes estimados y sus valores p con los del modelo original. ¿Consideráis que el modelo proporciona una descripción razonable de la relación entre la AMH y las variables explicativas? Justificad vuestra respuesta a partir del diagnóstico y del análisis de sensibilidad. Recordad que una observación atípica no debe eliminarse definitivamente sin una justificación adicional.
+\
+\
+Calculamos el modelo sin outliers:
+```{r,results='hold'}
+outliers <- c(40, 228, 423, 525)
+lmod_sin_out <- lm(log(AMH) ~ Edad + IMC + Ciclo + SOP * Foliculos,
+                   data = d,
+                   subset = !(d$ID %in% outliers))
+
+co_full <- summary(lmod)$coefficients
+co_sin  <- summary(lmod_sin_out)$coefficients
+
+
+tab <- data.frame(
+  Término      = rownames(co_full),
+  Est_completo = co_full[, "Estimate"],
+  SE_completo  = co_full[, "Std. Error"],
+  p_completo   = co_full[, "Pr(>|t|)"],
+  Est_sin_out  = co_sin[rownames(co_full), "Estimate"],
+  SE_sin_out   = co_sin[rownames(co_full), "Std. Error"],
+  p_sin_out    = co_sin[rownames(co_full), "Pr(>|t|)"]
+)
+
+kable(
+  tab,
+  digits = c(0, 4, 4, 6, 4, 4, 6),
+  row.names = FALSE,
+  col.names = c("Término",
+                "Estimate", "SE", "p-value",
+                "Estimate", "SE", "p-value"),
+  caption = "Coeficientes del modelo con todas las observaciones (izquierda) y sin observaciones influyentes (derecha)."
+)
+```
+\
+Comparando los parámetros, en general no ha habido grandes cambios, destacando por encima del resto el cambio en SOP de 0.79 a 0.94 o el de IMC de 0.0033 a 0.0042. Sin embargo, si observamos los p-valores observamos que estos son mucho más significativos, e incluso el p-valor general es del orden de $10^{-4}$ veces menor. Además el p-valor para el IMC es menor, indicando que está más cerca de ser significativo pero en cualquiier caso se queda lejos del umbral de significación. Sin embargo, esta mejora no es suficiente como para eliminar los valores atípicos dado que no modifican claramente el modelo, y sin evidencia de que sean un error de laboratorio se pueden considerar como parte de la variabilidad biológica real.
+\
+\
+
+En cuanto a la adecuación de nuestro modelo, este cumple los criterios de linealidad y homocedasticidad, se encuentra cercano a la normalidad y, dado el elevado tamaño muestral, esta desviación no afecta a la inferencia sobre los parámetros ni a las predicciones de la media (afectando únicamente a la precisión de los intervalos de predicción individuales en los extremos). Además, no existen problemas de colinealidad y los valores atípicos no afectan apenas al modelo. Como conclusión tendríamos que nuestro modelo es adecuado y proporciona una descripción razonable de la relación entre la AMH y las variables explicativas. 
+\
+\
+\
+
+
+
+
+## Referencias bibliográficas
+- Carmona, F. (2024). Modelos lineales. Universitat de Barcelona. https://www.ub.edu/stat/docencia/EADB/Modelos%20lineales.pdf
+
+- Faraway, J. J. (2014). Linear models with R (2.ª ed.). CRC Press.
+
+- Kottarathil, P. (2020). Polycystic Ovary Syndrome (PCOS). Kaggle. https://www.kaggle.com/datasets/prasoonkottarathil/polycystic-ovary-syndrome-pcos
