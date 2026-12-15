@@ -6,7 +6,7 @@ Statistical analysis and multiple linear regression modeling evaluating clinical
 This project explores the relationship between AMH concentration and key clinical variables—age, body mass index (BMI), menstrual cycle regularity, total antral follicle count, and PCOS diagnosis—with particular focus on interaction effects between PCOS status and follicle count.
 
 ## Key Findings
-- **Response Transformation:** Box-Cox analysis ($\lambda \approx 0$) confirmed the necessity of a natural logarithmic transformation ($\log(\text{AMH})$) to correct right-skewness and heteroscedasticity in raw AMH concentrations.
+- **Response Transformation:** Box-Cox analysis ($\lambda \approx 0$) confirmed the necessity of a natural logarithmic transformation ( $\log(\text{AMH})$ ) to correct right-skewness and heteroscedasticity in raw AMH concentrations.
 - **Significant Interaction (`PCOS × Follicles`):** Partial $F$-tests across nested models retained the interaction between PCOS diagnosis and total follicle count ($p = 0.0002$).
   - **Without PCOS:** Follicle count exhibits a significant positive association with $\log(\text{AMH})$ ($\hat{\beta} = 0.0435$, $p = 2.82 \times 10^{-6}$).
   - **With PCOS:** The slope flattens to near zero ($\hat{\beta} = -0.0055$, $p = 0.555$), indicating that baseline elevation associated with PCOS dominates over incremental follicle count.
