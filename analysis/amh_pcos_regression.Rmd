@@ -497,7 +497,7 @@ sort(high_lev, decreasing = TRUE)[1:4]
 sort(D, decreasing = TRUE)[1:4]
 ```
 \
-Four observations (`40`, `228`, `510`, and `423`) appear repeatedly across multiple diagnostic categories. Outliers are observations with unusually large residuals (here all negative, indicating abnormally low AMH values) detected via large $\vert{}t_i\vert{}$. High-leverage points correspond to extreme covariate combinations far from the predictor centroid ($h_{ii}$). Influential observations combine residual discrepancy and/or leverage to exert disproportionate pull on fitted regression coefficients ($D_i$). In this cohort, the four most influential cases correspond either to severe outliers (`40`, `228`, `423`) or high-leverage points (`510`).
+Four observations (`40`, `228`, `509`, and `422`) appear repeatedly across multiple diagnostic categories. Outliers are observations with unusually large residuals (here all negative, indicating abnormally low AMH values) detected via large $\vert{}t_i\vert{}$. High-leverage points correspond to extreme covariate combinations far from the predictor centroid ($h_{ii}$). Influential observations combine residual discrepancy and/or leverage to exert disproportionate pull on fitted regression coefficients ($D_i$). In this cohort, the four most influential cases correspond either to severe outliers (`40`, `228`, `422`) or high-leverage points (`509`).
 \
 \
 
