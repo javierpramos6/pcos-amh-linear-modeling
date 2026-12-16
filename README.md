@@ -2,7 +2,8 @@
 
 Statistical analysis and multiple linear regression modeling evaluating clinical predictors of serum Anti-Müllerian Hormone (AMH) levels in women assessed for Polycystic Ovary Syndrome (PCOS).
 
-📊 **[View Interactive HTML Report](https://htmlpreview.github.io/?https://github.com/javierpramos6/pcos-amh-linear-modeling/blob/main/reports/amh_pcos_regression.html)** | 📄 **[View PDF Report](reports/amh_pcos_regression.pdf)**
+📊 **[View Interactive HTML Report](https://javierpramos6.github.io/pcos-amh-linear-modeling/reports/amh_pcos_regression.html)** | 📄 **[View PDF Report](reports/amh_pcos_regression.pdf)**
+
 
 ## Overview
 This project explores the relationship between AMH concentration and key clinical variables—age, body mass index (BMI), menstrual cycle regularity, total antral follicle count, and PCOS diagnosis—with particular focus on interaction effects between PCOS status and follicle count.
