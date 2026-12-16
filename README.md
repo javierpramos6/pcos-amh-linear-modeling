@@ -1,4 +1,4 @@
-# Modeling Anti-Müllerian Hormone (AMH) in Polycystic Ovary Syndrome (PCOS)
+# Multiple Linear Regression Modeling of Anti-Müllerian Hormone (AMH) Levels in Polycystic Ovary Syndrome (PCOS)
 
 Statistical analysis and multiple linear regression modeling evaluating clinical predictors of serum Anti-Müllerian Hormone (AMH) levels in women assessed for Polycystic Ovary Syndrome (PCOS).
 

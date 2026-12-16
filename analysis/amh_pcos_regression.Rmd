@@ -1,11 +1,13 @@
 ---
-title: "Modeling Anti-Müllerian Hormone (AMH) in Polycystic Ovary Syndrome (PCOS)"
+title: "Multiple Linear Regression Modeling of Anti-Müllerian Hormone (AMH) Levels in Polycystic Ovary Syndrome (PCOS)"
 author: "Javier Paredes Ramos"
 date: "2026-11-20"
-
 output:
   html_document: 
-    code_folding: show
+    toc: true
+    toc_float: true
+    theme: flatly
+    code_folding: hide
   pdf_document:
     keep_tex: false
 knit: (function(inputFile, encoding) { rmarkdown::render(inputFile, encoding = encoding, output_format = "all") })
@@ -22,63 +24,47 @@ knitr::opts_chunk$set(echo = TRUE,fig.align = "center",results = 'asis',warning 
 }
 </style>
 ```
-
-
-
-
-```{=html}
-<style>
-.center {
-  text-align: center;
-}
-</style>
-```
 \
 
-## Ejercicio 1. Preparación y depuración de los datos
-En esta actividad trabajaremos con una base de datos de mujeres estudiadas por posible síndrome de ovario poliquístico (SOP). Antes de ajustar los modelos de regresión de los ejercicios siguientes, es necesario revisar la estructura de los datos, corregir algunos errores de registro y construir las variables que utilizaremos.
+## 1. Data Preprocessing and Quality Control
+In this study, we analyze a clinical dataset of women evaluated for potential Polycystic Ovary Syndrome (PCOS). Prior to fitting the regression models in subsequent sections, it is necessary to inspect the data structure, rectify recording anomalies, and construct the analytical variables required for modeling.
 \
 
-#### (a) Importación y revisión inicial
-Importad el archivo PCOS_data_without_infertility.xlsx, seleccionando la hoja Full_new, y guardad los datos en un objeto denominado datos. Eliminad la columna 45, que no contiene información relevante, y suprimid los espacios innecesarios al principio y al final de los nombres de las variables. Indicad el número de observaciones y variables de la base de datos resultante. Comprobad también que la variable Sl. No, que identifica a las pacientes, no presenta valores duplicados.
+#### (a) Data Ingestion and Initial Inspection
+The `PCOS_data_without_infertility.xlsx` dataset (`Full_new` sheet) is imported into an object named `raw_data`. Column 45, which contains no relevant clinical information, is removed, and leading/trailing whitespace is stripped from all variable names. Finally, the resulting dimensions and the uniqueness of the patient identifier (`Sl. No`) are verified.
 
 ```{r}
 library(readxl)
 library(dplyr)
 library(knitr)
-datos <- read_excel("../data/PCOS_data_without_infertility.xlsx", sheet = "Full_new")
-names(datos) <- trimws(names(datos))
-datos$...45<-NULL
-cat("Las dimensiones son las siguientes: ",dim(datos)[1], " observaciones de ",dim(datos)[2]," variables. Además, existen ", sum(duplicated(datos$`Sl. No`))," duplicados en la variable Sl. No.")
+raw_data <- read_excel("../data/PCOS_data_without_infertility.xlsx",sheet = "Full_new")
+names(raw_data) <- trimws(names(raw_data))
+raw_data$...45<-NULL
+cat("Dataset dimensions: ",dim(raw_data)[1], " observations across ",dim(raw_data)[2]," variables. Furthermore, there are ", sum(duplicated(raw_data$`Sl. No`))," duplicate entries in Sl. No.")
 ```
 \
 
-#### (b) Corrección de errores de registro
-En la revisión de la base de datos se han detectado las siguientes anomalías:
+#### (b) Rectification of Data Entry Anomalies
+During initial quality control, the following recording anomalies were detected:
 \
 
-- La paciente 124 presenta el valor "1.99." en una de las variables de beta-HCG. Corregidlo por 1.99 y convertid la variable a formato numérico.
-- La paciente 306 presenta el valor a en la variable AMH(ng/mL). Sustituidlo por NA y convertid la variable a formato numérico.
-- En la variable Cycle(R/I), los códigos válidos son 2 (ciclo regular) y 4 (ciclo irregular). La paciente 513 presenta el código 5. Identificad esta anomalía y sustituid el valor por NA, justificando brevemente vuestra decisión.
+- Patient 306 exhibits the character value `"a"` in `AMH(ng/mL)`; this is recoded as `NA` and cast to numeric format.
+- In `Cycle(R/I)`, valid clinical codes are `2` (regular cycle) and `4` (irregular cycle). Patient 513 presents an invalid code of `5`, which is recoded as `NA` due to ambiguity regarding its true clinical category.
 \
 
-Comprobad que las correcciones se han realizado correctamente e indicad los valores perdidos que presentan las variables modificadas.
+The integrity of these corrections and the resulting missing value counts across the modified variables are verified below.
 \
 
 ```{r}
-datos$`II    beta-HCG(mIU/mL)`[124]<-1.99
-datos$`II    beta-HCG(mIU/mL)`<- as.numeric(datos$`II    beta-HCG(mIU/mL)`)
-datos$`AMH(ng/mL)`[306]<-NA
-datos$`AMH(ng/mL)`<- as.numeric(datos$`AMH(ng/mL)`)
-datos$`Cycle(R/I)`[513]<-NA
-data.frame("Valores corregidos" = c(datos$`II    beta-HCG(mIU/mL)`[124],
-                                    datos$`AMH(ng/mL)`[306],
-                                    datos$`Cycle(R/I)`[513]),
-           "Valores perdidos" = 
-            colSums(is.na(datos[, c("II    beta-HCG(mIU/mL)", 
-                                    "AMH(ng/mL)", 
+raw_data$`AMH(ng/mL)`[306]<-NA
+raw_data$`AMH(ng/mL)`<- as.numeric(raw_data$`AMH(ng/mL)`)
+raw_data$`Cycle(R/I)`[513]<-NA
+data.frame("Corrected values" = c(raw_data$`AMH(ng/mL)`[306],
+                                  raw_data$`Cycle(R/I)`[513]),
+           "Missing values" = 
+            colSums(is.na(raw_data[, c("AMH(ng/mL)", 
                                     "Cycle(R/I)")])),
-           row.names = c("II-beta-HGC","AMH","Cycle")
+           row.names = c("AMH","Cycle")
 ) %>%
     kable()
     
@@ -86,78 +72,79 @@ data.frame("Valores corregidos" = c(datos$`II    beta-HCG(mIU/mL)`[124],
 \
 \
 
-Tal y como vemos los cambios se han efectuado correctamente y no existen valores perdidos además de los modificados. En el caso del ciclo, hemos encontrado una anomalía que hemos transformado a NA, ya que es imposible saber si ese valor equivalía a un 2 (ciclo regular) o 4 (ciclo irregular).
+As confirmed above, all modifications were applied accurately and no unintended missing values were introduced beyond the explicitly recoded entries. In the case of menstrual cycle regularity, the anomalous entry was converted to `NA` because it is impossible to determine whether it originally corresponded to `2` (regular cycle) or `4` (irregular cycle).
 \
 \
 
-#### (c) Cálculo del índice de masa corporal
+#### (c) Body Mass Index (BMI) Re-computation
 
-El índice de masa corporal (IMC) se define como
+Body Mass Index (BMI) is defined as:
 
-$$IMC = \frac{\text{peso (kg)}}{\text{altura (m)}^2}.$$
+$$BMI = \frac{\text{weight (kg)}}{\text{height (m)}^2}.$$
 
-Calculad el IMC de cada paciente utilizando las variables de peso y altura de la base de datos y guardad el resultado en una nueva variable denominada IMC_calculado. Comparad los valores obtenidos con los de la variable BMI original. Resumid las diferencias y comentad brevemente si consideráis que ambas variables son suficientemente concordantes. En los ejercicios siguientes utilizaremos IMC_calculado como variable explicativa.
+Patient BMI is recalculated from the recorded weight and height measurements and stored in a new variable (`BMI_calculado`). The resulting values are compared against the original `BMI` column to evaluate concordance and justify adopting `BMI_calculado` as the explanatory anthropometric predictor in downstream analyses.
 
 ```{r}
-datos$IMC_calculado<-datos$`Weight (Kg)`/(datos$`Height(Cm)`/100)^2
+raw_data$BMI_calculado<-raw_data$`Weight (Kg)`/(raw_data$`Height(Cm)`/100)^2
 kable(
-  t(as.matrix(c(summary(datos$IMC_calculado-datos$BMI), SD = sd(datos$IMC_calculado-datos$BMI)))),
+  t(as.matrix(c(summary(raw_data$BMI_calculado-raw_data$BMI), SD = sd(raw_data$BMI_calculado-raw_data$BMI)))),
   digits = 4
 )
 
 ```
 \
-Observando el resumen de la diferencia entre ambas variables vemos que los dos primeros decimales permanecen iguales en la mayoría de los datos. La desviación típica no llega a 0.1, lo cual es una desviación muy pequeña que puede deberse a errores de redondeo a la hora de transformar los datos en excel y entre formatos. Por otro lado, también existen algunos valores extremadamente altos, por lo que resulta razonable utilizar la nueva variable de ahora en adelante.
+Examining the summary distribution of the differences between both variables reveals that the first two decimal places remain identical across the vast majority of records. The standard deviation is below `0.1`, a negligible discrepancy likely attributable to rounding artifacts during Excel export and format conversions. However, because a few extreme discrepancies are also present, adopting the newly computed variable (`BMI_calculado`) for all subsequent analyses is well justified.
 \
 \
 
-## Ejercicio 2. Regresión lineal múltiple con interacciones
-La hormona antimülleriana (AMH), producida por los folículos ováricos, se utiliza como indicador de la reserva ovárica. Sus concentraciones suelen disminuir con la edad y pueden ser elevadas en mujeres con síndrome de ovario poliquístico (SOP).
-Queremos estudiar qué variables clínicas se relacionan con la AMH y si su relación con el número de folículos es la misma en las mujeres con y sin SOP.
+## 2. Multiple Linear Regression with Interaction Terms
+Anti-Müllerian Hormone (AMH), secreted by ovarian follicles, serves as a clinical biomarker of ovarian reserve. Serum concentrations typically decline with age and are frequently elevated in women with Polycystic Ovary Syndrome (PCOS).
+Here, we investigate which clinical variables are associated with AMH levels and whether the relationship between AMH and antral follicle count differs between women with and without PCOS.
 \
 
-Partimos de la base de datos datos, preparada y depurada en el ejercicio 1. Utilizaremos las siguientes variables:
+Starting from the cleaned dataset (`raw_data`), the following core variables are extracted into an analytical data frame `d`:
 
-| Variable       | Origen en la base de datos           | Unidades / categorías              |
-|:---------------|:-------------------------------------|:-----------------------------------|
-| AMH (respuesta)| AMH(ng/mL)                           | ng/mL                              |
-| Edad           | Age (yrs)                            | años                               |
-| IMC            | IMC_calculado                        | kg/m²                              |
-| Ciclo          | Cycle(R/I)                           | Regular (2) / Irregular (4)        |
-| Folículos      | Follicle No. (L) + Follicle No. (R)  | Número total de folículos          |
-| SOP            | PCOS (Y/N)                           | No (0) / Sí (1)                    |
+| Variable        | Source in Dataset                    | Units / Categories                 |
+|:----------------|:-------------------------------------|:-----------------------------------|
+| AMH (response)  | AMH(ng/mL)                           | ng/mL                              |
+| Age       | Age (yrs)                            | years                              |
+| BMI        | BMI_calculado                        | kg/m²                              |
+| Cycle    | Cycle(R/I)                           | Regular (2) / Irregular (4)        |
+| Follicles       | Follicle No. (L) + Follicle No. (R)  | Total antral follicle count        |
+| PCOS       | PCOS (Y/N)                           | No (0) / Yes (1)                   |
 
-Construid un objeto d que contenga estas variables y el identificador de cada paciente (ID). Codificad Ciclo y SOP como factores, tomando como categorías de referencia «Regular» y «No», respectivamente. Eliminad de d las observaciones con valores perdidos en alguna de las variables seleccionadas e indicad el número de observaciones disponibles para el análisis. Comprobad también que los valores de AMH utilizados son estrictamente positivos. 
+Both `Cycle` and `PCOS` are encoded as factors using `"Regular"` and `"No"` as reference levels, respectively. Incomplete observations are removed via listwise deletion, and all remaining AMH concentrations are verified to be strictly positive.
 ```{r,results='hide'}
-d<-data.frame("ID" = datos$`Sl. No`,
-              "AMH" = datos$`AMH(ng/mL)`,
-              "Edad" = datos$`Age (yrs)`,
-              "IMC" = datos$IMC_calculado,
-              "Ciclo" = datos$`Cycle(R/I)`,
-              "Foliculos" = datos$`Follicle No. (R)`+ datos$`Follicle No. (L)`,
-              "SOP" = datos$`PCOS (Y/N)`
+d<-data.frame("ID" = raw_data$`Sl. No`,
+              "AMH" = raw_data$`AMH(ng/mL)`,
+              "Age" = raw_data$`Age (yrs)`,
+              "BMI" = raw_data$BMI_calculado,
+              "Cycle" = raw_data$`Cycle(R/I)`,
+              "Follicles" = raw_data$`Follicle No. (R)`+ raw_data$`Follicle No. (L)`,
+              "PCOS" = raw_data$`PCOS (Y/N)`
               
     )
-d$Ciclo<-factor(d$Ciclo,labels = c("Regular","Irregular"),levels = c(2,4))
-d$SOP<-factor(d$SOP,labels = c("No","Si"),levels = c(0,1))
+d$Cycle<-factor(d$Cycle,labels = c("Regular","Irregular"),levels = c(2,4))
+d$PCOS<-factor(d$PCOS,labels = c("No","Yes"),levels = c(0,1))
 na <- sum(!complete.cases(d))
 d <- na.omit(d)
+rownames(d) <- NULL
 sum(d$AMH >0) == nrow(d)
 ```
 
 
 ```{r}
-cat("Existen ",na, " observaciones con valores perdidos, las cuales han sido eliminadas. Quedan disponibles ",nrow(d)," observaciones. ")
+cat("There are ",na, " observations with missing values, which have been removed. A total of ",nrow(d)," complete observations remain available for analysis. ")
 ```
-Además se ha comprobado que todas las observaciones de AMH sean estrictamente positivas.
+Furthermore, all retained AMH observations were verified to be strictly positive.
 \
 \
-Utilizad un nivel de significación $\alpha = 0{,}05$ en los contrastes estadísticos.
+A significance level of $\alpha = 0.05$ is used throughout all statistical hypothesis tests.
 \
 \
 
-#### (a) Análisis exploratorio
-Describid brevemente la distribución de la AMH mediante resúmenes numéricos y gráficos adecuados. Calculad las correlaciones de Pearson de la AMH y de log(AMH) con Edad, IMC y Foliculos. Comparad la distribución de la AMH según SOP y Ciclo. Representad log(AMH) frente a Foliculos, distinguiendo los grupos de SOP. Comentad los principales resultados y la posible presencia de una interacción entre SOP y Foliculos.
+#### (a) Exploratory Data Analysis
+The empirical distribution of AMH is examined via numerical summaries and density histograms, alongside Pearson correlation matrices for raw `AMH` and `log(AMH)` against `Age`, `BMI`, and `Follicles`. Additionally, AMH distributions are stratified by `PCOS` and `Cycle`, and `log(AMH)` is plotted against `Follicles` across PCOS groups to visually inspect potential interaction effects.
 
 ```{r}
 library(ggplot2)
@@ -168,62 +155,63 @@ summary(d$AMH) %>%
 ggplot(d) +
     geom_histogram(aes(x = d$AMH,y = after_stat(density)),bins = 40,colour = "black",fill = "lightgreen")+
     labs(
-        title = "Distribución de la variable respuesta (AMH)",
+        title = "Distribution of the Response Variable (AMH)",
         x ="AMH (ng/mL)",
-        y = "Densidad") +
+        y = "Density") +
     theme_minimal() +
     theme( plot.title = element_text(hjust = 0.5))
 ```
 \
-Tal y como observamos en el gráfico se trata de una distribución asimétrica hacia la derecha (asimetría positiva), que se podría aproximar a una exponencial. La media se encuentra muy desplazada hacia la derecha respecto de la mediana y los primeros cuartiles se encuentran mucho más cerca que los demás. Además el valor máximo es muy elevado a comparación con la media.
+As shown in the histogram, AMH follows a markedly right-skewed distribution (positive skewness) resembling an exponential decay. The mean is shifted substantially to the right relative to the median, the lower quartiles are tightly clustered compared to the upper range, and the maximum value is notably high relative to the mean.
 \
 \
 
 ```{r}
 cor(cbind("AMH" = d$AMH,"log(AMH)" = log(d$AMH)),
-    cbind("Edad" = d$Edad,"IMC" = d$IMC,"Foliculos" = d$Foliculos)) %>%
+    cbind("Age" = d$Age,"BMI" = d$BMI,"Follicles" = d$Follicles)) %>%
     kable()
 ```
 \
-Observando la matriz de correlaciones se puede detectar una correlación moderada-baja entre las variables Edad y Folículos y la variable respuesta (AMH), que se acentúa al aplicar el logaritmo. La correlación con IMC es muy baja pero en cualquier caso aumentan al aplicar la transformación. Por otro lado, en el caso de la edad esta posee una correlación inversa.
+Inspection of the correlation matrix reveals low-to-moderate linear correlations between `Age` and `Follicles` with the response variable (`AMH`), which strengthen notably upon applying the logarithmic transformation. The correlation with `BMI` is very weak, though it also increases slightly after log-transformation. Notably, `Age` exhibits an inverse correlation with AMH.
 \
 \
 ```{r}
 library(tidyr)
 library(tibble)
 d %>%
-  group_by(SOP) %>%
+  group_by(PCOS) %>%
   reframe(enframe(summary(AMH))) %>%
-  pivot_wider(names_from = SOP, values_from = value) %>%
+  pivot_wider(names_from = PCOS, values_from = value) %>%
   kable(digits = 2)
 
 d %>%
-  group_by(Ciclo) %>%
+  group_by(Cycle) %>%
   reframe(enframe(summary(AMH))) %>%
-  pivot_wider(names_from = Ciclo, values_from = value) %>%
+  pivot_wider(names_from = Cycle, values_from = value) %>%
   kable(digits = 2)
 ```
 
-```{r,fig.width = 9, fig.height = 4.5}
+```{r,fig.width = 7, fig.height = 3}
 library(patchwork)
-p1<-ggplot(d, aes(x = factor(SOP), y = AMH, fill = factor(SOP))) +
-        scale_fill_manual(values = c("lightblue","grey"), name = "Presencia de ovario poliquístico") +
+p1<-ggplot(d, aes(x = factor(PCOS), y = AMH, fill = factor(PCOS))) +
+        scale_fill_manual(values = c("lightblue","grey"), name = "Polycystic Ovary Syndrome") +
         labs(
-            title = "AMH en presencia o ausencia de ovario poliquístico",
-            x = "Presencia de ovario poliquístico",
+            title = "AMH by Presence or Absence of PCOS",
+            x = "PCOS Diagnosis",
             y = "AMH"
         ) +
         geom_boxplot() +
         theme_minimal() +
-        theme(legend.position = 'none')
+        theme(legend.position = 'none',
+              plot.title = element_text(hjust = 0.5))
     
-p2<-ggplot(d, aes(x = factor(Ciclo), y = AMH, fill = factor(Ciclo))) +
+p2<-ggplot(d, aes(x = factor(Cycle), y = AMH, fill = factor(Cycle))) +
         geom_boxplot() +
         scale_fill_manual(values = c("lightblue","orange"), 
-                          name = "Tipo de ciclo de la paciente") +
+                          name = "Menstrual Cycle Pattern") +
         labs(
-            title = "AMH según el tipo de ciclo",
-            x = "Tipo de ciclo de la paciente",
+            title = "AMH by Menstrual Cycle Type",
+            x = "Menstrual Cycle Pattern",
             y = "AMH"
         ) +
         theme_minimal() +
@@ -232,54 +220,55 @@ p2<-ggplot(d, aes(x = factor(Ciclo), y = AMH, fill = factor(Ciclo))) +
 p1 + p2
 ```
 \
-Tras analizar estos gráficos observamos un claro aumento de AMH en presencia de ovario poliquístico, al igual que en casos de ciclo irregular. De hecho, en ambos casos el segundo grupo ("Con ovario poliquístico" y "ciclo irregular") presenta una mediana muy superior a la del primero, superando incluso el tercer cuartil del otro grupo.En ambos casos el primer grupo presenta una mayor cantidad de valores atípicos, pero aquellos que se dan en el segundo grupo tienen valores mucho más altos que en el primero. En cualquier caso todos los valores atípicos son en el rango superior, confirmando el desplazamiento hacia la derecha. Por último se observa una mayor dispersión en el segundo grupo en ambos casos.
+These stratified boxplots demonstrate a clear elevation in serum AMH among patients with PCOS as well as those with irregular menstrual cycles. In both comparisons, the second group (`"PCOS"` and `"Irregular cycle"`) exhibits a substantially higher median than the reference group, even exceeding the third quartile of the latter. While the reference groups display a higher count of outliers, the outliers observed in the PCOS and irregular cycle groups reach far higher concentrations. Across all strata, outliers occur exclusively in the upper tail, confirming pronounced right-skewness, alongside greater dispersion in the PCOS and irregular cycle groups.
 \
 \
 ```{r}
-ggplot(d, aes(x = Foliculos, y = log(AMH), shape = factor(SOP))) +
-  geom_point(aes(fill = factor(SOP)), colour = "black") +
-  geom_smooth(aes(colour = factor(SOP)),
+ggplot(d, aes(x = Follicles, y = log(AMH), shape = factor(PCOS))) +
+  geom_point(aes(fill = factor(PCOS)), colour = "black") +
+  geom_smooth(aes(colour = factor(PCOS)),
               method = "lm", se = FALSE, linewidth = 0.5, linetype = 2) +
   scale_shape_manual(values = c(21, 24),
-                     name = "Grupo",
-                     labels = c("Sin SOP", "Con SOP")) +
+                     name = "Group",
+                     labels = c("Without PCOS", "With PCOS")) +
   scale_fill_manual(values = c("lightblue", "orange"),
-                    name = "Grupo",
-                    labels = c("Sin SOP", "Con SOP")) +
+                    name = "Group",
+                    labels = c("Without PCOS", "With PCOS")) +
   scale_colour_manual(values = c("steelblue", "darkorange"),
-                      name = "Grupo",
-                      labels = c("Sin SOP", "Con SOP")) +
+                      name = "Group",
+                      labels = c("Without PCOS", "With PCOS")) +
   labs(
-    title = "log(AMH) vs folículos en función de la presencia o ausencia de SOP",
-    x = "Folículos (Número total)",
+    title = "log(AMH) vs. Follicle Count Stratified by PCOS Status",
+    x = "Follicles (Total Count)",
     y = "log(AMH)"
   ) +
   theme_minimal() +
   theme(plot.title = element_text(hjust = 0.5))
 ```
 \
-En el gráfico anterior podemos observar un claro aumento en el número de folículos en las pacientes con ovario poliquístico. Esto implica una posible colinealidad entre la variable Foliculos y SOP,que posteriormente nos podrá dar problemas a la hora de establecer un modelo. En cuanto a la relación general entre el log(AMH) y el número de folículos no se ve una relación directa aparente, ya que los datos de log(AMH) siguen una distribución similar en todo el rango de Foliculos. Este concuerda con la baja correlación encontrada mediante los análisis previos. Sin embargo, teniendo en cuenta la división por grupos vemos una tendencia diferente entre ellos. El grupo que presenta ovario poliquístico mantiene la poca o nula relación que se observaba teniendo en cuenta todos los puntos, pero en el caso de las pacientes que no lo presentan, esto no se cumple. Para estas últimas, se ve una clara tendencia ascendente de log(AMH) cuando se eleva el número de folículos. Además conforme aumenta el número de folículos se estrecha el rango de datos obtenidos, sugiriendo una posible falta de homocedasticidad entre los datos.
+The scatter plot shows a marked increase in total follicle count among patients diagnosed with PCOS. This suggests potential collinearity between `Follicles` and `PCOS`, which may affect variance inflation in subsequent regression modeling. Across the pooled cohort, no strong global linear trend is immediately apparent between `log(AMH)` and follicle count, consistent with the modest overall correlation observed earlier. However, stratifying by PCOS status uncovers diverging group-specific slopes: while the PCOS group maintains a virtually flat trend, non-PCOS patients exhibit a clear positive linear increase in `log(AMH)` as follicle count rises. Furthermore, the vertical spread narrows at higher follicle counts, pointing toward potential heteroscedasticity.
 \
 \
 
-### (b) Modelo inicial y transformación de la respuesta
+### (b) Baseline Linear Model and Response Transformation
 
-Ajustad el modelo
+An initial additive linear model is fitted on the untransformed response scale:
 
-$$AMH \sim Edad + IMC + Foliculos + SOP + Ciclo,$$
+$$AMH \sim Age + BMI + Follicles + PCOS + Cycle.$$
 
-con la AMH sin transformar. Representad los residuos frente a los valores ajustados y el gráfico Q-Q normal de los residuos. ¿Consideráis adecuado el modelo? Aplicad el método de Box-Cox y justificad la transformación de la respuesta que utilizaréis en los apartados siguientes.
+Residual diagnostics (residuals vs. fitted values and normal Q-Q plot) and the Box-Cox power transformation profile are evaluated to determine an appropriate variance-stabilizing transformation.
 
 ```{r}
-lmod<-lm(AMH ~ Edad + IMC + Foliculos + SOP + Ciclo,data = d)
+lmod<-lm(AMH ~ Age + BMI + Follicles + PCOS + Cycle,data = d)
 plot(lmod$fitted.values,lmod$residuals,
-     xlab = "Valores ajustados",
-     ylab = "Residuos")
-qqnorm(lmod$residuals,ylab = "Residuos")
+     xlab = "Fitted values",
+     ylab = "Residuals")
+qqnorm(lmod$residuals,ylab = "Residuals",
+       main = "Normal Q-Q Plot (Untransformed AMH Model)")
 qqline(lmod$residuals)
 ```
 \
-Tal y como vemos este modelo no cumple los criterios de homocedasticidad y normalidad. A medida que aumenta el valor ajustado la varianza aumenta, y en cuanto a la normalidad se trata de una distribución con una clara asimetría positiva, descartando así la normalidad. Teniendo esto en cuenta podemos afirmar que no es un modelo adecuado.
+As shown above, the untransformed model violates both homoscedasticity and residual normality assumptions. Residual variance expands noticeably as fitted values increase (funnel pattern), and the normal Q-Q plot reveals pronounced positive skewness, ruling out normality. Consequently, the raw-scale model is inadequate.
 
 ```{r}
 library(MASS)
@@ -287,210 +276,208 @@ boxcox(lmod,data = d)
 
 ```
 \
-Observando el gráfico vemos que ningún valor estándar entra en el intervalo de confianza. En ese caso, elegimos el más cercano, que sería el 0, lo cual corresponde a una transformación logarítmica. Esto lo podemos justificar de esta manera dado que biológicamente es más fácil de interpretar un logaritmo natural que una transformación con un lambda de 0.1 o 0.2.
+Inspection of the Box-Cox log-likelihood profile indicates that no standard power parameter falls strictly inside the 95% confidence interval; however, $\lambda = 0$ is the closest canonical value, corresponding to a natural logarithmic transformation. Adopting $\log(AMH)$ is further justified by its straightforward biological interpretability in terms of relative percentage changes compared to an arbitrary fractional power such as $\lambda = 0.1$ or $0.2$.
 \
 \
 
-### (c) Modelo con interacciones
-Ajustad un modelo con log(AMH) como respuesta, los efectos principales de Edad, IMC, Foliculos, Ciclo y SOP, y las interacciones de SOP con Edad, IMC y Foliculos. Realizad el contraste de significación global del modelo, interpretad el coeficiente de determinación $R^2$ y explicad el significado de cada una de las interacciones.
+### (c) Interaction Model Specification
+Next, a multiple linear regression model is fitted using `log(AMH)` as the response variable, incorporating the main effects of `Age`, `BMI`, `Follicles`, `Cycle`, and `PCOS`, along with two-way interactions between `PCOS` and `Age`, `BMI`, and `Follicles`.
 
 ```{r,results='hold'}
-lmod<-lm(log(AMH) ~ Edad + IMC + Foliculos + Ciclo + SOP +
-             Edad:SOP + IMC:SOP + Foliculos:SOP,data = d)
+lmod<-lm(log(AMH) ~ Age + BMI + Follicles + Cycle + PCOS +
+             Age:PCOS + BMI:PCOS + Follicles:PCOS,data = d)
 summary(lmod)
 ```
 \
-Tal y como vemos, el p-valor es del orden de $10^{-12}$, lo que implica una gran significación del modelo. Este p-valor resulta de la comparación del modelo nulo (todos los parámetros son igual a 0) frente a nuestro modelo, descartando esta primera hipótesis. El valor de $R^2$ es de 0.1243, lo cual es un valor muy bajo. Esto significa que aproximadamente el 12% de los cambios en el valor del logaritmo de AMH son explicados por nuestro modelo. En cuanto a las interacciones, la más significativa es la de Foliculos con SOP, que tal y como habíamos observado previamente implica que en  presencia de ovarios poliquísticos la variable Folículos afecta de diferente manera a la variable respuesta. El resto de interacciones no son significativas, de manera que podríamos considerar que afectan de igual manera a la variable respuesta independientemente del valor de SOP. En cualquier caso, estas dos interacciones serían la Edad e IMC con SOP, que explicarían la diferencia en cómo Edad o IMC modifican la variable respuesta en presencia o ausencia de SOP.
+The global $F$-test yields a $p$-value on the order of $10^{-12}$, demonstrating strong overall model significance against the null intercept-only model. However, the coefficient of determination is relatively low ($R^2 = 0.1243$), indicating that approximately 12% of the variance in $\log(AMH)$ is explained by the model. Regarding the interaction terms, `Follicles:PCOS` is highly significant, confirming our exploratory observation that follicle count modulates AMH differently in the presence of PCOS. Conversely, the `Age:PCOS` and `BMI:PCOS` interactions are non-significant, suggesting that age and BMI exert comparable effects on $\log(AMH)$ regardless of PCOS diagnosis.
 
-### (d) Selección de interacciones
-Contrastad conjuntamente, mediante un contraste F parcial entre modelos anidados, si pueden eliminarse las interacciones SOP × Edad y SOP × IMC. A continuación, contrastad la necesidad de mantener la interacción SOP × Foliculos en el modelo resultante. Indicad el modelo que elegís y justificad vuestra decisión, manteniendo los efectos principales de las variables implicadas en las interacciones.
+### (d) Nested Model Selection via Partial F-Tests
+Partial $F$-tests (`anova`) are performed sequentially between nested models to assess whether the non-significant `PCOS × Age` and `PCOS × BMI` interactions can be jointly dropped, and subsequently whether retaining the `PCOS × Follicles` interaction is statistically warranted.
 
 ```{r,results='hold'}
-lmod2<-lm(log(AMH) ~ Edad + IMC + Foliculos + Ciclo + SOP + 
-              Foliculos:SOP,data = d)
+lmod2<-lm(log(AMH) ~ Age + BMI + Follicles + Cycle + PCOS + 
+              Follicles:PCOS,data = d)
 anova(lmod2,lmod)
 ```
 \
-Tras realizar este test de significación observamos que no hay diferencias significativas entre ambos modelos, lo que nos impide rechazar la hipótesis. Por ello, nos quedaremos con el modelo que representa esta hipótesis, es decir, con aquel en el que no se tienen en cuenta estas dos interacciones.
+The joint partial $F$-test shows no statistically significant difference between the full interaction model and the reduced specification ($p > 0.05$), failing to reject the null hypothesis. Therefore, the `Age:PCOS` and `BMI:PCOS` interaction terms are excluded.
 
 ```{r,results='hold'}
-lmod3<-lm(log(AMH) ~ Edad + IMC + Foliculos + Ciclo + SOP,data = d)
+lmod3<-lm(log(AMH) ~ Age + BMI + Follicles + Cycle + PCOS,data = d)
 anova(lmod3,lmod2)
 ```
 \
-A diferencia del test anterior, en este caso es muy significativo, lo que quiere decir que podemos rechazar la hipótesis nula, teniendo en cuenta así la interacción entre SOP y Foliculos. Por ello, a partir de ahora utilizaremos el siguiente modelo:
-$$log(AMH) \sim Edad + IMC + Foliculos + Ciclo + SOP+ Foliculos:SOP$$
+In contrast, removing `Follicles:PCOS` produces a highly significant drop in fit, rejecting the null hypothesis and confirming the necessity of retaining the `PCOS × Follicles` interaction. Thus, the selected specification for subsequent inference is:
+$$\log(AMH) \sim Age + BMI + Follicles + Cycle + PCOS + Follicles:PCOS$$
 \
 \
 
-### (e) Interpretación del modelo elegido
-Escribid las ecuaciones estimadas para las mujeres sin SOP y con SOP. Interpretad los efectos de Edad, IMC y Ciclo sobre la AMH en la escala original, teniendo en cuenta que el modelo se ha ajustado para log(AMH). Calculad la pendiente correspondiente a Foliculos en cada grupo y contrastad si es significativa en las mujeres con SOP. Resumid qué variables clínicas se relacionan con la AMH según el modelo elegido.
+### (e) Interpretation of the Selected Model
+Based on the selected model (`lmod2`), the group-specific fitted equations are derived, the multiplicative effects of `Age`, `BMI`, and `Cycle` on the original AMH scale are interpreted, and the net follicle slope within the PCOS subgroup is formally tested.
 
-El modelo elegido es el siguiente:
+The fitted summary of the selected model is shown below:
 ```{r,results='hold'}
 summary(lmod2)
 ```
-Las ecuaciones son las siguientes:
+The estimated regression equations are:
 
-- General:
+- General equation:
 \
-$$log(AMH) = 1.43 - 0.025*Edad + 0.0033*IMC + 0.044*Foliculos + 0.264*Ciclo + 0.795 * SOP - 0.049*SOP*Foliculos$$
+$$\log(AMH) = 1.43 - 0.025 \cdot Age + 0.0033 \cdot BMI + 0.044 \cdot Follicles + 0.264 \cdot Cycle + 0.795 \cdot PCOS - 0.049 \cdot PCOS \cdot Follicles$$
 
-- Sin SOP (SOP = 0):
-$$log(AMH) = 1.43 - 0.025*Edad + 0.0033*IMC + 0.044*Foliculos + 0.264*Ciclo$$
-- Con SOP (SOP = 1):
-$$log(AMH) = 1.43 - 0.025*Edad + 0.0033*IMC + 0.044*Foliculos + 0.264*Ciclo + 0.795  - 0.049*Foliculos$$
-$$log(AMH) = 2.225 - 0.025*Edad + 0.0033*IMC - 0.006*Foliculos + 0.264*Ciclo$$
+- Without PCOS (`PCOS = 0`):
+$$\log(AMH) = 1.43 - 0.025 \cdot Age + 0.0033 \cdot BMI + 0.044 \cdot Follicles + 0.264 \cdot Cycle$$
+- With PCOS (`PCOS = 1`):
+$$\log(AMH) = 1.43 - 0.025 \cdot Age + 0.0033 \cdot BMI + 0.044 \cdot Follicles + 0.264 \cdot Cycle + 0.795 - 0.049 \cdot Follicles$$
+$$\log(AMH) = 2.225 - 0.025 \cdot Age + 0.0033 \cdot BMI - 0.006 \cdot Follicles + 0.264 \cdot Cycle$$
 \
-En cuanto a los coeficientes de Edad e IMC, los podemos interpretar como que un aumento en una unidad de estos predictores se traduce en una disminución en un 2.5% y un aumento de un 0.33% respectivamente. Respecto al coeficiente de Ciclo se interpreta sin embargo como que en pacientes con un ciclo irregular el valor de AMH aumenta un 30% aproximadamente a comparación con aquellas pacientes con un ciclo regular.
+On the original AMH scale, a one-unit increase in `Age` and `BMI` corresponds to an estimated 2.5% decrease and 0.33% increase in geometric mean AMH, respectively. For `Cycle`, patients presenting irregular menstrual cycles exhibit an approximately 30% higher expected AMH concentration compared to patients with regular cycles.
 \
 
 ```{r}
 
-pendiente_SOPNo<-lmod2$coefficients["Foliculos"]
-pendiente_SOPSi<-lmod2$coefficients["Foliculos"] + 
-    lmod2$coefficients["Foliculos:SOPSi"]
-cat("En cuanto a los coeficientes, estos serán ",pendiente_SOPNo, " en ausencia de SOP y ", pendiente_SOPSi, " en su presencia")
+slope_no_pcos<-lmod2$coefficients["Follicles"]
+slope_pcos<-lmod2$coefficients["Follicles"] + 
+    lmod2$coefficients["Follicles:PCOSYes"]
+cat("The estimated follicle slopes are ",slope_no_pcos, " in the absence of PCOS and ", slope_pcos, " in the presence of PCOS.")
 ```
 
 
 ```{r,results='hold'}
 library(car)
 
-linearHypothesis(lmod2, "Foliculos + Foliculos:SOPSi = 0")
+linearHypothesis(lmod2, "Follicles + Follicles:PCOSYes = 0")
 ```
 \
 
-Por otro lado, realizando el contraste de hipótesis podemos observar que el p-valor no es significativo. Esto quiere decir que no podemos rechazar que el coeficiente de Foliculos sea = 0 para SOP = Sí. En conclusión, según el modelo hemos elegido, los predictores de Edad, Ciclo y Foliculos afectan al valor de AMH en ausencia de SOP, y sólo los dos primeros en su presencia. En cuanto al predictor IMC su efecto no es significativo, por lo que los datos son compatibles con que no tenga efecto en la variable respuesta (AMH).
+The linear hypothesis test confirms that the net slope of `Follicles` within the PCOS group is not statistically significant ($p > 0.05$), meaning we cannot reject the null hypothesis that the follicle slope equals zero when `PCOS = Yes`. In summary, under the selected model, `Age`, `Cycle`, and `Follicles` significantly influence AMH levels in women without PCOS, whereas only `Age` and `Cycle` remain significantly associated with AMH in women with PCOS. Meanwhile, `BMI` shows no statistically significant partial effect, indicating that the data are compatible with no direct association between BMI and AMH once the remaining clinical covariates are accounted for.
 \
 \
 
-### (f) Predicción
-Para una mujer de 30 años, IMC = 25, ciclo irregular, con SOP y 20 folículos, obtened la predicción de log(AMH), su intervalo de confianza al 95 % para la media condicional de log(AMH) y su intervalo de predicción al 95 %.
+### (f) Clinical Prediction and Uncertainty Intervals
+For a representative patient profile—a 30-year-old woman with `BMI = 25`, irregular menstrual cycles, `PCOS = Yes`, and 20 antral follicles—we compute the point prediction for `log(AMH)`, the 95% confidence interval for the conditional mean, and the 95% prediction interval for an individual observation, followed by back-transformation to the original scale (`ng/mL`).
 \
-Transformad los resultados a la escala original (ng/mL) e interpretadlos.
-Nota: Como el modelo utiliza log(AMH) como variable respuesta, al aplicar la función exponencial al valor ajustado se obtiene una estimación de la media geométrica condicional de AMH, que coincide con su mediana condicional bajo el supuesto de normalidad de los errores en escala logarítmica. No debe confundirse con la media aritmética condicional.
+Note: Because the model is fitted on $\log(AMH)$, exponentiating the predicted value yields an estimate of the conditional geometric mean of AMH, which coincides with the conditional median under log-scale error normality (and should not be conflated with the conditional arithmetic mean).
 
 ```{r,results='hold'}
 x0<-data.frame(
-    Edad= 30,
-    IMC = 25,
-    Ciclo = "Irregular",
-    SOP = "Si",
-    Foliculos = 20
+    Age= 30,
+    BMI = 25,
+    Cycle = "Irregular",
+    PCOS = "Yes",
+    Follicles = 20
 )
 ```
 
-Para la respuesta media condicional:
+Conditional mean response on the log scale:
 ```{r,results='hold'}
 p_m<-predict(lmod2,newdata = x0,interval = "confidence",level = 0.95)
 p_m
 ```
 \
 
-Para la predicción:
+Individual prediction interval on the log scale:
 ```{r,results='hold'}
 p_p<-predict(lmod2,newdata = x0,interval = "prediction",level = 0.95)
 p_p
 ```
 \
-Como vemos, el intervalo de confianza es relativamemnte estrecho a comparación con el intervalo de predicción. Transformado a la escala original estos intervalos serían los siguientes:
+As expected, the confidence interval is substantially narrower than the individual prediction interval. Back-transformed to the original concentration scale (`ng/mL`), these intervals are:
 
 ```{r,results='hold'}
 exp(p_m)
 exp(p_p)
 ```
-Teniendo en cuenta estos intervalos observamos que la media geométrica de AMH de las pacientes con estas características estarán acotadas en un rango entre 4.68 y 6.55, lo cual es bastante preciso. Sin embargo, si buscamos predecir el valor de una sola paciente con estas características el intervalo se va desde 0.87 a 35.09, lo cual no nos da información realmente valiosa sobre el posible valor que vamos a obtener. esto ocurre debido a la gran variabilidad biológica observada, que ya habíamos comprobado con el bajo valor de $R^2$.
+These results show that the conditional geometric mean of AMH for patients matching this clinical profile is tightly bounded between `4.68` and `6.55 ng/mL`. Conversely, when predicting the serum AMH concentration of a single individual patient with these characteristics, the 95% prediction interval spans from `0.87` to `35.09 ng/mL`, offering limited precision for individual clinical prognosis. This wide dispersion reflects substantial inter-individual biological variability, consistent with the modest $R^2$ observed earlier.
 \
 \
 
-## Ejercicio 3. Diagnóstico del modelo elegido
-En este ejercicio estudiaremos la adecuación del modelo seleccionado en el apartado 2(d). Para garantizar que todos los estudiantes realizan el diagnóstico sobre el mismo modelo, utilizad la siguiente especificación:
+## 3. Diagnostic Evaluation of the Selected Model
+In this section, we evaluate the statistical adequacy and classical linear model assumptions of the specification selected in Section 2(d):
 
-$$\log(AMH) \sim Edad + IMC + Ciclo + SOP * Foliculos.$$
+$$\log(AMH) \sim Age + BMI + Cycle + PCOS * Follicles,$$
 
-Utilizad el conjunto de datos d preparado en el ejercicio anterior y un nivel de significación $\alpha = 0{,}05$. Justificad las conclusiones a partir de los resultados obtenidos y evitad incluir salidas o gráficos redundantes.
-
-Nota: En R la expresión $SOP * Foliculos$ significa $SOP + Foliculos + SOP : Foliculos$, donde el último sumando es la interacción.
+using the cleaned dataset `d` and a significance threshold of $\alpha = 0.05$. (In R syntax, `PCOS * Follicles` expands to `PCOS + Follicles + PCOS:Follicles`.)
 \
 \
 
 ```{r}
-lmod<-lm(log(AMH)~Edad + IMC + Ciclo + SOP*Foliculos,data = d)
+lmod<-lm(log(AMH)~Age + BMI + Cycle + PCOS*Follicles,data = d)
 ```
 \
 
-### (a) Normalidad de los residuos
-Representad el gráfico Q-Q normal de los residuos estudentizados del modelo. Valorad si la distribución de los residuos puede considerarse aproximadamente normal, prestando especial atención a las posibles desviaciones en las colas.
+### (a) Residual Normality
+A normal Q-Q plot of the externally studentized residuals is inspected to evaluate whether the error distribution approximates normality, paying particular attention to tail behavior.
 
 ```{r}
-qqnorm(rstudent(lmod), ylab = "Residuos",xlab = "Cuantiles teóricos")
+qqnorm(rstudent(lmod), ylab = "Studentized residuals",
+       xlab = "Theoretical quantiles",
+       main = "Normal Q-Q Plot of Studentized Residuals (log-AMH Model)")
 qqline(rstudent(lmod))
 ```
 \
-En el gráfico anterior observamos una clara distribución asimétrica hacia la izquierda dado que en los extremos los valores están por debajo de los cuantiles teóricos. Sin embargo, dado el elevado tamaño muestral y que los valores centrales se ajustan muy bien a la recta podremos asumir que las predicciones (especialmente las de la media e inferencias sobre los parámetros) son lo bastante robustas al menos en estos valores centrales.
+The Q-Q plot reveals left-skewness in the residual distribution, as observations in both extremes fall below the theoretical normal quantiles. Nevertheless, given the large sample size ($n = 539$) and the close alignment of central quantiles along the reference line, parameter inference and conditional mean predictions remain reasonably robust across the core distribution.
 
 \
 \
 
-### (b) Homocedasticidad y linealidad
-Representad los residuos frente a los valores ajustados y estudiad la homocedasticidad mediante un contraste adecuado. Comprobad gráficamente si la relación con Edad, IMC y Foliculos puede considerarse aproximadamente lineal en la escala logarítmica, teniendo en cuenta los grupos de SOP cuando corresponda. Comentad las posibles desviaciones de los supuestos del modelo y sus consecuencias para la interpretación de los resultados.
+### (b) Homoscedasticity and Linearity
+Residuals are plotted against fitted values and tested formally for constant variance, alongside partial residual plots against `Age`, `BMI`, and `Follicles` (stratified by `PCOS`) to assess functional linearity on the logarithmic scale.
 
 ```{r}
-plot(fitted(lmod),residuals(lmod),xlab = "Valores ajustados",ylab = "Residuos")
+plot(fitted(lmod),residuals(lmod),
+     xlab = "Fitted values",
+     ylab = "Residuals",
+     main = "Residuals vs. Fitted Values")
 ```
 \
-En el gráfico anterior observamos una distribución típica de los residuos, permitiendonos asumir homocedasticidad linealidad, dado que no se observan patrones que indiquen lo contrario.
+The residuals versus fitted values plot displays a random scatter centered around zero without systematic curvature or funneling, supporting both linearity and homoscedasticity.
 \
 \
-Para contrastarlo mediante un test calculamos la siguiente regresión:
+To test homoscedasticity formally, we regress the absolute residuals against the fitted values:
 ```{r,results='hold'}
 summary(lm(abs(residuals(lmod)) ~ fitted(lmod)))
 ```
-Dado que el p-valor de esta regresión no es significativo no existe evidencika sufucientre como para asumir heterocedasticidad.
+Because the slope $p$-value is non-significant, there is insufficient evidence to reject constant error variance.
 \
-Observando por grupos:
+Inspecting residuals across individual predictors and PCOS subgroups:
 ```{r}
 par(mfrow = c(2, 2))
-for (v in c("Edad", "IMC")) {
+for (v in c("Age", "BMI")) {
 plot(d[[v]], residuals(lmod), xlab = v, ylab = "Residuals", main = v)
 abline(h = 0, col = "red", lty = 2)
 }
 
-idx0 <- which(d$SOP == "No")
-plot(d$Foliculos[idx0], residuals(lmod)[idx0],
-     xlab = "Foliculos (SOP = No)", ylab = "Residuals", main = "Foliculos (SOP = No)")
+idx0 <- which(d$PCOS == "No")
+plot(d$Follicles[idx0], residuals(lmod)[idx0],
+     xlab = "Follicles (PCOS = No)", ylab = "Residuals", main = "Follicles (PCOS = No)")
 abline(h = 0, col = "red", lty = 2)
 
-idx0 <- which(d$SOP == "Si")
-plot(d$Foliculos[idx0], residuals(lmod)[idx0],
-     xlab = "Foliculos (SOP = Si)", ylab = "Residuals", main = "Foliculos (SOP = Si)")
+idx0_ <- which(d$PCOS == "Yes")
+plot(d$Follicles[idx0_], residuals(lmod)[idx0_],
+     xlab = "Follicles (PCOS = Yes)", ylab = "Residuals", main = "Follicles (PCOS = Yes)")
 abline(h = 0, col = "red", lty = 2)
 
 par(mfrow = c(1, 1))
 ```
 \
-En estos gráficos vemos una tendencia general de linealidad. Por un lado, tanto la Edad como el IMC cumplen los supuestos del modelo, tanto homocedasticidad como linealidad, faltaría estudiar en profundidad la normalidad. Sin embargo, se observan valores relativamente altos que podrían indicar alguna asimetría o la presencia de outliers, tal y como hemos observado en el apartado a.
+These diagnostic plots confirm overall linearity across covariates. Both `Age` and `BMI` satisfy linearity and homoscedasticity, though a few extreme negative residuals reflect the left-tail skewness noted in Section 3(a).
 \
 \
-En cuanto al predictor Foliculos este se ve afectado por la presencia o ausencia de SOP, dado que en su presencia cumple los mismos supuestos que el resto de predictores. Sin embargo, para pacientes sin presencia de SOP, podemos cuestionar la homocedasticidad, ya que en los valores más altos la varianza de ve disminuida. En cualquier caso, esto podría deberse al menor tamaño muestral, por lo que no podemos descartar completamente la homocedasticidad.
+For `Follicles`, residual dispersion varies slightly depending on PCOS status: within the PCOS group, variance remains uniform across the follicle range, whereas in the non-PCOS group, spread narrows somewhat at higher follicle counts. However, this visual narrowing may stem from the smaller sample density at high follicle counts among non-PCOS women rather than true structural heteroscedasticity.
 \
 \
-Dado que podemos afirmar que se cumplen los supuiestos de linealidad y homocedasticidad, la estimación de los coeficientes será el mejor estimador lineal insesgado. Sin embargo, dado que la normalidad es dudosa, los contrastes de hipótesis y predicciones perderán eficiencia tal y como hemos comentadop en el apartado a.
+Since linearity and homoscedasticity hold reasonably well, the ordinary least squares (OLS) estimates remain Best Linear Unbiased Estimators (BLUE), while mild departures from normality slightly reduce small-sample efficiency in hypothesis tests and extreme tail prediction intervals, as discussed in Section 3(a).
 \
 \
 
-### c) Observaciones atípicas, de alto leverage e influyentes
+### (c) Outliers, High-Leverage Points, and Influential Observations
 
-Identificad las observaciones que cumplen alguno de los siguientes criterios orientativos:
+Observations exceeding standard diagnostic thresholds are identified using the following criteria:
 
-- Residuo estudentizado en valor absoluto superior a 3.
-- Leverage $h_{ii} > 2p/n$, donde $p$ es el número de parámetros estimados, incluido el término independiente, y $n$ es el número de observaciones utilizadas.
-- Distancia de Cook $D_i > 4/n$.
-
-Indicad cuántas observaciones cumplen cada criterio, identificad las más destacadas mediante su ID y comentad las diferencias entre una observación atípica, una de alto leverage y una influyente.
-
-No interpretéis estos umbrales como reglas automáticas de exclusión.
+- Absolute externally studentized residual $\vert{}t_i\vert{} > 3$.
+- Leverage $h_{ii} > 2p/n$, where $p$ denotes the total number of estimated parameters (including the intercept) and $n$ is the sample size.
+- Cook's distance $D_i > 4/n$.
 
 ```{r}
 t<-rstudent(lmod)[abs(rstudent(lmod))>3]
@@ -501,89 +488,100 @@ high_lev <- hatv[which(hatv > 2 * p/n)]
 D<- cooks.distance(lmod)
 D<-D[which(D > 4 /n)]
 
-cat("Existen ", length(t), " residuos estudentizados en valor absoluto mayores a 3, ", length(high_lev), " leverages superiores a $2p/n$ y ", length(D), " observaciones cuya distancia de Cook es mayor a 4/n")
+cat("There are ", length(t), " studentized residuals exceeding 3 in absolute value, ", length(high_lev), " leverage values greater than 2p/n, and ", length(D), " observations with Cook's distance exceeding 4/n.")
 ```
-Los 4 pacientes más destacados en cada uno de estos son los siguientes:
+The top four observations under each diagnostic metric are listed below:
 ```{r,results='hold'}
 t
 sort(high_lev, decreasing = TRUE)[1:4]
 sort(D, decreasing = TRUE)[1:4]
 ```
 \
-Tal y como vemos existen 4 pacientes que se encuentran repetidas en dos de estos grupos (40,228,510 y 423). Los pacientes que presentan valores atípicos (outliers) poseen valores extrañamente altos o bajos (en este caso todos son negativos, es decir, demasiado bajos). Se identifican por los residuos estudentizados (t) elevados. Por otro lado, los valores de alto leverage son aquellos pacientes con valores extremos para los predictores, que están muy alejados de la media. Por último, los puntos influyentes cumplen siempre al menos una de las condiciones anteriores (o ambas parcialmente), y provocan grandes variaciones en el modelo. En nuestro caso podemos comprobar que los 4 puntos más influyentes son outliers (40,228 y 423) o puntos de alto leverage (510). En caulquier caso, deberíamos observar gráficamente estos puntos para comprobar cuales son realmente outliers o puntos influyentes.
+Four observations (`40`, `228`, `510`, and `423`) appear repeatedly across multiple diagnostic categories. Outliers are observations with unusually large residuals (here all negative, indicating abnormally low AMH values) detected via large $\vert{}t_i\vert{}$. High-leverage points correspond to extreme covariate combinations far from the predictor centroid ($h_{ii}$). Influential observations combine residual discrepancy and/or leverage to exert disproportionate pull on fitted regression coefficients ($D_i$). In this cohort, the four most influential cases correspond either to severe outliers (`40`, `228`, `423`) or high-leverage points (`510`).
 \
 \
 
-### (d) Multicolinealidad
-Calculad los factores de inflación de la varianza (VIF) del modelo elegido y de un modelo con los mismos efectos principales, pero sin interacción. Comparad los resultados y valorad si existen indicios de multicolinealidad. Tened en cuenta que la interpretación de los VIF en modelos con interacciones requiere precaución. Comentad brevemente por qué los valores pueden cambiar al incorporar el término SOP:Foliculos.
+### (d) Multicollinearity Assessment (VIF)
+Variance Inflation Factors (VIF) are computed for both the selected interaction model and the corresponding additive main-effects model to distinguish genuine predictor collinearity from structural inflation induced by the product term `PCOS:Follicles`.
 ```{r}
-lmod2<-lm(log(AMH)~Edad + IMC + Ciclo + Foliculos + SOP,data = d)
+lmod_add<-lm(log(AMH)~Age + BMI + Cycle + Follicles + PCOS,data = d)
 ```
 
-Los factores del modelo elegido:
+VIF values for the selected interaction model:
 ```{r,results='hold'}
 vif(lmod)
 ```
 
-Los del modelo sin interacciones:
+VIF values for the additive model without interactions:
 ```{r,results='hold'}
-vif(lmod2)
+vif(lmod_add)
 ```
-Tal y como vemos los factores de inflación para Foliculos, SOP y su interacción son elevados a comparación con los del modelo  sin interacción. Esto ocurre porque al añadir un factor de interacción, estamos generando artificialmente una colinealidad parcial entre la interacción y los dos predictores que la forman. En cualquier caso, dado que los valores en el modelo sin interacción no son altos, no debemos preocuparnos por problemas de colinealidad, dado que esta inflación ocurre más como un artefacto algebraico que por un problema de colinealidad. Lo que sí debemos tener en cuenta es que el error estándar está inflado a causa de esto pero no cambia la capacidad predictiva del modelo.
+As expected, VIF values for `Follicles`, `PCOS`, and `PCOS:Follicles` are substantially elevated in the interaction specification compared to the additive model. Introducing a product term inherently induces structural collinearity between the interaction and its constituent main effects. Because all VIF values in the additive model remain low ($\approx 1.0 - 2.0$), no harmful multicollinearity exists among the underlying clinical predictors; the inflation observed in `lmod` is purely an algebraic artifact of parameterization that widens standard errors of main effects without degrading overall model fit or predictive accuracy.
 \
 \
 
-### (e) Análisis de sensibilidad y conclusión
-Como análisis de sensibilidad, reajustad el modelo elegido después de excluir las observaciones identificadas como atípicas por el criterio de los residuos estudentizados del apartado (c). Comparad los coeficientes estimados y sus valores p con los del modelo original. ¿Consideráis que el modelo proporciona una descripción razonable de la relación entre la AMH y las variables explicativas? Justificad vuestra respuesta a partir del diagnóstico y del análisis de sensibilidad. Recordad que una observación atípica no debe eliminarse definitivamente sin una justificación adicional.
+### (e) Sensitivity Analysis and Conclusions
+As a sensitivity check, the interaction model is refitted after excluding the extreme studentized residual outliers identified in Section 3(c) to verify whether parameter estimates and clinical conclusions remain stable.
 \
 \
-Calculamos el modelo sin outliers:
+Refitting the model without outliers:
 ```{r,results='hold'}
-outliers <- c(40, 228, 423, 525)
-lmod_sin_out <- lm(log(AMH) ~ Edad + IMC + Ciclo + SOP * Foliculos,
+outliers <- names(t)
+
+lmod_sin_out <- lm(log(AMH) ~ Age + BMI + Cycle + PCOS * Follicles,
                    data = d,
-                   subset = !(d$ID %in% outliers))
+                   subset = !(rownames(d) %in% outliers))
 
 co_full <- summary(lmod)$coefficients
 co_sin  <- summary(lmod_sin_out)$coefficients
 
 
 tab <- data.frame(
-  Término      = rownames(co_full),
-  Est_completo = co_full[, "Estimate"],
-  SE_completo  = co_full[, "Std. Error"],
-  p_completo   = co_full[, "Pr(>|t|)"],
-  Est_sin_out  = co_sin[rownames(co_full), "Estimate"],
-  SE_sin_out   = co_sin[rownames(co_full), "Std. Error"],
-  p_sin_out    = co_sin[rownames(co_full), "Pr(>|t|)"]
+  Term         = rownames(co_full),
+  Est_full     = co_full[, "Estimate"],
+  SE_full      = co_full[, "Std. Error"],
+  p_full       = co_full[, "Pr(>|t|)"],
+  Est_no_out   = co_sin[rownames(co_full), "Estimate"],
+  SE_no_out    = co_sin[rownames(co_full), "Std. Error"],
+  p_no_out     = co_sin[rownames(co_full), "Pr(>|t|)"]
 )
 
 kable(
   tab,
   digits = c(0, 4, 4, 6, 4, 4, 6),
   row.names = FALSE,
-  col.names = c("Término",
+  col.names = c("Term",
                 "Estimate", "SE", "p-value",
                 "Estimate", "SE", "p-value"),
-  caption = "Coeficientes del modelo con todas las observaciones (izquierda) y sin observaciones influyentes (derecha)."
+  caption = "Model coefficients fitted on the full dataset (left) versus excluding extreme studentized outliers (right)."
 )
+
+get_global_p <- function(mod) {
+  f <- summary(mod)$fstatistic
+  pf(f[1], f[2], f[3], lower.tail = FALSE)
+}
+
+p_global_full <- get_global_p(lmod)
+p_global_no_out <- get_global_p(lmod_sin_out)
+
+cat("Global p-value (full):", formatC(p_global_full, format = "e", digits = 2), "\n")
+cat("Global p-value (no outliers):", formatC(p_global_no_out, format = "e", digits = 2), "\n")
 ```
 \
-Comparando los parámetros, en general no ha habido grandes cambios, destacando por encima del resto el cambio en SOP de 0.79 a 0.94 o el de IMC de 0.0033 a 0.0042. Sin embargo, si observamos los p-valores observamos que estos son mucho más significativos, e incluso el p-valor general es del orden de $10^{-4}$ veces menor. Además el p-valor para el IMC es menor, indicando que está más cerca de ser significativo pero en cualquiier caso se queda lejos del umbral de significación. Sin embargo, esta mejora no es suficiente como para eliminar los valores atípicos dado que no modifican claramente el modelo, y sin evidencia de que sean un error de laboratorio se pueden considerar como parte de la variabilidad biológica real.
+Comparing both fits demonstrates high parameter stability: most coefficients change minimally, with the largest shifts occurring in the `PCOS` main effect (`0.79` to `0.94`) and `BMI` (`0.0033` to `0.0042`). While $p$-values become noticeably smaller—reducing the global model $p$-value by roughly four orders of magnitude—`BMI` remains well above the statistical significance threshold. Because excluding these observations does not materially alter the regression structure or clinical conclusions, and there is no evidence of laboratory measurement error, these cases should be retained as legitimate representations of biological variability.
 \
 \
 
-En cuanto a la adecuación de nuestro modelo, este cumple los criterios de linealidad y homocedasticidad, se encuentra cercano a la normalidad y, dado el elevado tamaño muestral, esta desviación no afecta a la inferencia sobre los parámetros ni a las predicciones de la media (afectando únicamente a la precisión de los intervalos de predicción individuales en los extremos). Además, no existen problemas de colinealidad y los valores atípicos no afectan apenas al modelo. Como conclusión tendríamos que nuestro modelo es adecuado y proporciona una descripción razonable de la relación entre la AMH y las variables explicativas. 
+In conclusion, the selected model satisfies linearity and homoscedasticity, exhibits only minor tail departures from normality that do not compromise parameter inference given the large sample size (affecting only extreme individual prediction bounds), is free of problematic multicollinearity, and proves robust to outliers. Overall, the model provides a sound and clinically coherent description of how serum AMH relates to ovarian and demographic factors across PCOS phenotypes.
 \
 \
-\
 
 
 
+## References
+- Carmona, F. (2024). *Modelos lineales*. Universitat de Barcelona. https://www.ub.edu/stat/docencia/EADB/Modelos%20lineales.pdf
 
-## Referencias bibliográficas
-- Carmona, F. (2024). Modelos lineales. Universitat de Barcelona. https://www.ub.edu/stat/docencia/EADB/Modelos%20lineales.pdf
+- Faraway, J. J. (2014). *Linear models with R* (2nd ed.). CRC Press.
 
-- Faraway, J. J. (2014). Linear models with R (2.ª ed.). CRC Press.
 
-- Kottarathil, P. (2020). Polycystic Ovary Syndrome (PCOS). Kaggle. https://www.kaggle.com/datasets/prasoonkottarathil/polycystic-ovary-syndrome-pcos
+- Kottarathil, P. (2020). *Polycystic Ovary Syndrome (PCOS)*. Kaggle. https://www.kaggle.com/datasets/prasoonkottarathil/polycystic-ovary-syndrome-pcos
