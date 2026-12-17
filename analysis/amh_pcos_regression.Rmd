@@ -323,7 +323,8 @@ The estimated regression equations are:
 
 - General equation:
 \
-$$\log(AMH) = 1.43 - 0.025 \cdot Age + 0.0033 \cdot BMI + 0.044 \cdot Follicles + 0.264 \cdot Cycle + 0.795 \cdot PCOS - 0.049 \cdot PCOS \cdot Follicles$$
+$$\log(AMH) = 1.43 - 0.025 \cdot Age + 0.0033 \cdot BMI + 0.044 \cdot Follicles +$$
+$$+0.264 \cdot Cycle + 0.795 \cdot PCOS - 0.049 \cdot PCOS \cdot Follicles$$
 
 - Without PCOS (`PCOS = 0`):
 $$\log(AMH) = 1.43 - 0.025 \cdot Age + 0.0033 \cdot BMI + 0.044 \cdot Follicles + 0.264 \cdot Cycle$$
